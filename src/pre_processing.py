@@ -1,11 +1,28 @@
 import pandas as pd
-
-class DataPreProccesser:
-    def clean_data_crude(data):
+import numpy as np
+import os
+class DataProccesser:
+    
+    def __init__(self, results_location):
+        self.results_location = results_location
+       
+    def pre_process(self,data, start_index = 0,training_percentage = 0.8):
         
+        #ignore some time at the start
+        data = data.iloc[start_index:,:]
+        
+        #remove the glitched data       
+        clean_data = self.clean_data_crude(data)
+        clean_data.reset_index(drop = True, inplace = True)
+        
+        #return a trainingset and a testing set
+        return self.break_up_dataset(clean_data,training_percentage)[:]
+        
+    
+    def clean_data_crude(self,data: pd.DataFrame):
         return data[data['Cm'] < 0]
     
-    def find_good_segments(data: pd.DataFrame):
+    def find_good_segments(self,data: pd.DataFrame):
         
         # Get the indices where the data is corrupted (e.g., column value > 0)
         corrupted_data_index = pd.Series(data[data['Cm'] > 0].index)
@@ -38,23 +55,57 @@ class DataPreProccesser:
         
         return good_segments
     
-    def break_up_dataset(self, data: pd.DataFrame):
+    def break_up_dataset(self, data: pd.DataFrame,training_percentage):
         
-        #get good sections
-        good_section = self.find_good_segments(data)
+        #train_data = data.iloc[1::2]   # Odd indices: 1, 3, 5, ...
+        #val_data = data.iloc[0::2]     # Even indices: 0, 2, 4, ...
         
-        #TODO: also make a different function with the below
-        # The good data parts are split up in parts which are very similar
-        # therefore, make splits for training set and validation set in each good data part 
-        # to cover all conditions in both sets
+       
         
-        validation_set 
+        train_data = data.sample(frac=training_percentage, random_state=3)
+        val_data = data.drop(train_data.index)
+        
+        return train_data, val_data
+    
+    def store_parameters(self, theta: np.ndarray, cov:np.ndarray, model_order:int):
+        
+        directory_path = self.get_storage_location(model_order)
+            
+        #store parameters
+        np.savetxt(os.path.join(directory_path,"theta.csv"),theta,delimiter=",")
+        np.savetxt(os.path.join(directory_path,"covariance.csv"),cov,delimiter=",")
+            
+            
+    def get_storage_location(self, model_order:int) -> str:        
+        stored_results = os.listdir(self.results_location)
         
         
-        #split dataset in good sections
-        datasets = [ data[index] for index in good_section]
+        filename = f"modelorder_{model_order}"
+        directory_path = os.path.join(self.results_location,filename)
+
+        if filename not in stored_results:
+            #make new folder for model order
+            os.makedirs(directory_path)
+            
+        return directory_path
+    
+    def store_RMSE(self,RMSE_error: float, mean_data: float, model_order: int, type:str ):
+        
+        directory_path = self.get_storage_location(model_order)
         
         
+        np.savetxt(os.path.join(directory_path,type + ".csv"),
+                   np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100)]),delimiter=",")
+
+    def load_results(self, path: str, model_order: int):
         
+        directory_path = os.path.join(path, f'modelorder_{model_order}')
         
-        return datasets
+        theta = pd.read_csv(os.path.join(directory_path,'theta.csv'))
+        covariance = pd.read_csv(os.path.join(directory_path,'covariance.csv'))
+        own_validation = np.loadtxt(os.path.join(directory_path,'own_validation.csv'),delimiter=",")
+        special_validation = np.loadtxt(os.path.join(directory_path,'special_validation.csv'),delimiter=",")
+
+        return theta, covariance, own_validation, special_validation
+    
+    

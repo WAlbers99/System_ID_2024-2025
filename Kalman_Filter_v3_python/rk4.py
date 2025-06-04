@@ -7,7 +7,7 @@ def rk4(fn, xin, uin, t):
     a   = t[0]
     b   = t[1]
     w   = xin
-    N   = 2
+    N   = 1
     h   = (b - a)/N
     t   = a
 
