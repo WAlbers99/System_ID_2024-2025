@@ -1,5 +1,7 @@
 from matplotlib import pyplot as plt
 import numpy as np
+from matplotlib.collections import LineCollection
+
 
 class Plotter:
     
@@ -124,7 +126,7 @@ class Plotter:
             axs[i].legend()
         
         return axs
-    
+
     def plot_single_simplex(self,alpha, beta, vertices):
         
         n_vertices, ndim = np.shape(vertices)
@@ -137,6 +139,149 @@ class Plotter:
         plt.grid()
         plt.show()
     
+    def plot_simplices(self,vertices, simplices, ax=None, annotate=True, show_vertices=True):
+        """
+        Plot a mesh of simplices and annotate with simplex and vertex indices.
+    
+        Parameters:
+        - vertices (ndarray): shape (N, 2), coordinates of points
+        - simplices (ndarray): shape (M, K), indices of vertices per simplex
+        - ax: optional matplotlib axis to plot on
+        - annotate (bool): whether to label each simplex with its index
+        - show_vertices (bool): whether to label each vertex with its index
+        """
+        if ax is None:
+            fig, ax = plt.subplots()
+        
+        # Draw simplex edges
+        segments = []
+        for i, simplex in enumerate(simplices):
+            k = len(simplex)
+            for j in range(k):
+                start = vertices[simplex[j]]
+                end = vertices[simplex[(j + 1) % k]]
+                segments.append([start, end])
+            
+            # Annotate simplex index at centroid
+            if annotate:
+                centroid = vertices[simplex].mean(axis=0)
+                ax.text(*centroid, str(i), color='red', ha='center', va='center', fontsize=9)
+        
+        lc = LineCollection(segments, colors='black', linewidths=1)
+        ax.add_collection(lc)
+    
+        # Annotate vertex indices
+        if show_vertices:
+            for i, v in enumerate(vertices):
+                ax.text(v[0], v[1], str(i), color='blue', fontsize=8,
+                        ha='center', va='center', bbox=dict(facecolor='white', edgecolor='none', alpha=0.6, boxstyle='circle'))
+    
+        ax.autoscale()
+        #ax.set_aspect('equal')
+        #ax.set_title('Simplicial Mesh with Indices')
+        return ax
+    def overlay_scatter(self,ax, points, labels=None, cmap='tab10', marker='o', size=30, zorder=3, label_prefix='Class'):
+ 
+        """
+        Overlay scatter points with optional class-based coloring.
+    
+        Parameters:
+        - ax: matplotlib Axes object
+        - points (ndarray): shape (N, 2), coordinates to scatter
+        - labels (ndarray or list): shape (N,), integers indicating class/group
+        - cmap (str or Colormap): colormap to use (default: 'tab10')
+        - marker (str): matplotlib marker style
+        - size (float): size of the markers
+        - zorder (int): z-order for layering
+        - label_prefix (str): prefix for legend labels
+        """
+        if labels is None:
+            ax.scatter(points[:, 0], points[:, 1], c='green', s=size, marker=marker, zorder=zorder)
+        else:
+            labels = np.array(labels)
+            unique_labels = np.unique(labels)
+            colors = plt.get_cmap(cmap)(np.linspace(0, 1, len(unique_labels)))
+    
+            for i, label in enumerate(unique_labels):
+                mask = labels == label
+                ax.scatter(points[mask, 0], points[mask, 1],
+                           color=colors[i],
+                           s=size,
+                           marker=marker,
+                           label=f"{label_prefix} {label}",
+                           zorder=zorder)
+    
+            #ax.legend() 
+
+        
+    def plot_3d_surface_with_point(self,x, y, z, highlight_xy= None, xlabel= 'x', ylabel='y', zlabel=None,
+                               title=None, xlims=None, ylims=None, grid=False, fignum=0):
+        
+        """
+        Plots a 3D surface from scattered (x, y, z) data and highlights a point.
+
+        Parameters:
+        - x, y, z: 1D arrays of coordinates and corresponding z values.
+        - highlight_xy: tuple (x0, y0) to highlight on the surface.
+        - xlabel, ylabel, zlabel, title: optional axis labels and plot title.
+        - xlims, ylims: optional axis limits.
+        - grid: boolean, whether to show grid (default False).
+        - fignum: figure number (default 0).
+
+        Returns:
+        - ax: the matplotlib 3D axis object.
+        """
+        x = np.asarray(x)
+        y = np.asarray(y)
+        z = np.asarray(z)
+
+        fig = plt.figure(fignum)
+        ax = fig.add_subplot(111, projection='3d')
+        # Plot the surface using triangulation
+        surf = ax.plot_trisurf(x, y, z, cmap='viridis', alpha=0.8)
+
+        if highlight_xy is not None:
+            x0, y0 = highlight_xy
+            distances = np.sqrt((x - x0)**2 + (y - y0)**2)
+            idx = np.argmin(distances)
+            z0 = z[idx]
+            ax.scatter(x0, y0, z0, color='red', s=50, label=f'({x0}, {y0}, {z0:.2f})')
+            ax.legend()
+        
+        # Set optional labels and title
+        if xlabel: ax.set_xlabel(xlabel)
+        if ylabel: ax.set_ylabel(ylabel)
+        if zlabel: ax.set_zlabel(zlabel)
+        else: ax.set_zlabel('Z')  # Default
+        if title: ax.set_title(title)
+
+        # Set optional axis limits
+        if xlims: ax.set_xlim(xlims)
+        if ylims: ax.set_ylim(ylims)
+
+        if grid: ax.grid(True)
+
+        ax.legend()
+        return ax
+    
+    
+    def overlay_multi_indices(self, ax, cartesian_location_multi_indices, N_simplices, multi_index_label):
+        dx = 0.01  # x offset for text
+        dy = -0.01  # y offset for text
+
+       
+
+        for simplex in range(N_simplices):
+            points = cartesian_location_multi_indices[simplex]
+            ax.scatter(points[:, 0], points[:, 1], color='k')
+
+            for i in range(points.shape[0]):
+                x, y = points[i]
+                label = multi_index_label[i]
+                ax.text(x + dx, y + dy, label, fontsize=9)
+                
+        
+        return ax
         
 
     

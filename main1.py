@@ -95,7 +95,7 @@ if __name__ == "__main__":
 
     #Simulation parameters
     sampling_frequency = 100
-    RunIEKF = True    
+    RunIEKF = False    
     std_pos = 10
     P_0_0 =  np.diag([std_pos**2,std_pos**2,std_pos**2,4]) #inital covariance matrix for IEKF
     x0 = np.array([150,1,1,-0.3]) #estimated initial state
@@ -112,7 +112,8 @@ if __name__ == "__main__":
     
     #Initialize Utility Classes
     processor = DataProccesser('results1')
-    loader = Loader("data")    
+    loader = Loader("data")  
+    plotter = Plotter()  
     system = NLSystem(f = f_NL_func, 
                       h = output_equation, 
                       G =np.eye(4),
@@ -133,7 +134,7 @@ if __name__ == "__main__":
 
     #Least square estimation
     for model_order in model_orders:
-        
+        model_order = 9 
         estimator = LSE( state_data = train_data.iloc[:,1:4].to_numpy(),
                          measurement_data= train_data.iloc[:,0].to_numpy(),model_order= model_order)
         theta, parameter_covariance = estimator.train(P=polynomial_for_LSE)
@@ -153,10 +154,11 @@ if __name__ == "__main__":
        # print(f' Special Validation set')
        # print(prediction_error_special_validation, f'{ np.abs(prediction_error_special_validation/np.mean(y_true))*100} % ')
         
-        #break
+        break
         processor.store_parameters(theta, parameter_covariance, model_order)
         processor.store_RMSE(prediction_error_validation,np.mean(y_true_own_val), model_order, "own_validation")
         processor.store_RMSE(prediction_error_special_validation,np.mean(y_true), model_order, "special_validation")
+        
 
         #RMSE list is form [model order, rmse own validation set, rmse special validation set]
     rmse_list = []
@@ -170,8 +172,12 @@ if __name__ == "__main__":
     plt.plot(y_estimated_own, label= 'prediction')
     plt.ylabel("Cm")
     plt.legend()
-    #plt.show()
     
+    plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_true_own_val,fignum=9,title="True Cm")
+    plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_estimated_own,fignum=10,title="Estimated Cm")
+
+    plt.show()
+
     #print(f'Parameter vector: {theta}')
     #print(parameter_covariance)
     
