@@ -1,11 +1,102 @@
 import numpy as np
 from scipy.spatial import tsearch, Delaunay
+from scipy.special import factorial, comb
 from itertools import product
+
+class EstimatorPoly:
+    """This is a fancy way of making a function in python
+        The init makes sure that all the meta data is stored correctly
+        __call__ makes it behave like a function
+    """
+    def __init__(self, x:np.ndarray,y: np.ndarray,vertices: np.ndarray,
+                      polynomial_degree:int):
+        """Make an estimator function for an simplex polynomial
+
+        Args:
+            x (np.ndarray): Input data of dim: (N_datapoints,N_variable)
+            y (np.ndarray): Test data matched with input data of dim: (N_datapoints,1)
+            vertices (np.ndarray): lists of cartesian coordinates of the vertices. Dim ()
+            polynomial_degree (int): 
+        """
+        
+        n_vertices, n_dim_simplex = vertices.shape
+        self.param_coefficients = SimplexPoly.LSE_parameters(x,y,vertices, polynomial_degree)
+        
+        self.multi_indices = SimplexPoly.generate_multi_indices(n_dim_simplex+1, polynomial_degree)
+        self.basis_coefficients = SimplexPoly.basis_function_coefficients( self.multi_indices)
+        
+        #fill At matrix using slide 39 
+        At_inv = np.ones((n_vertices,n_vertices))
+        At_inv[1:,:] = vertices.T
+        
+        self.At = np.linalg.inv(At_inv)
+        self.vertices = vertices
+        
+    def __call__(self,datapoint:np.ndarray)-> np.ndarray:
+        """Function that returns the prediction based on the "trained simplex model" 
+        Args:
+            datapoint (np.ndarray): Shape N_points, n_dim_data
+        Returns:
+            result: (np.ndarray) results in array of length N_points
+        """
+        
+        # seperate function for the case that only one datatpoint is passed
+        if len(datapoint.shape) == 1:
+            augmented_points = np.ones(len(datapoint) + 1)
+            augmented_points[1:] = datapoint
+            B_m = self.At @ augmented_points
+            
+            if np.any(B_m < -1e-12): return np.NaN
+            return self.param_coefficients @ (self.basis_coefficients * SimplexPoly.get_basis_function(B_m,self.multi_indices) )
+        
+        
+            
+        #get indixes with simplex and run over each one
+        N_points, _ =datapoint.shape 
+        result = np.full(N_points, np.nan)
+        
+        good_indices_lists = SimplexPoly.get_datapoints_index_in_simplex(datapoint,self.vertices)
+        B_m = SimplexPoly.barycentric_coordinates(datapoint,self.vertices)
+    
+        for idx in good_indices_lists:
+            result[idx] = self.param_coefficients @ (self.basis_coefficients *SimplexPoly.get_basis_function(B_m[:,idx],self.multi_indices))
+            
+        return result
 
 
 class SimplexPoly:
     
-    def get_barycentric_coordinates(data:np.ndarray,vertices:np.ndarray)-> np.ndarray:
+    def bary_to_cartesian(bary_data:np.ndarray,vertices:np.ndarray):
+        """
+        get cartesian coordinates wrt to the simplex specified by vertices for the data
+
+        Args:
+            data (np.ndarray): data in cartesian coordinates
+            vertices (np.ndarray): vertices in cartestian coordinates
+        
+        Returns:
+            np.ndarray: _description_
+        """
+        #checking that dimensions are correct 
+        
+        if len(bary_data.shape) == 1:
+            n_dim = len(bary_data)
+            n_datapoints = 1
+        else:
+            n_datapoints , n_dim_bary = np.shape(bary_data)
+            
+        n_vertices, ndim = np.shape(vertices)
+        
+        #if n_dim !=ndim: raise ValueError(f"dimensions of data and the vertices are not compatible {n_dim, ndim}")
+        if n_vertices != n_dim_bary : raise ValueError(f'number of vertices does not match the degree of the data')
+
+        #fill At matrix using slide 39 
+        At_inv = np.ones((n_vertices,n_vertices))
+        At_inv[1:,:] = vertices.T
+        
+        return (At_inv @ bary_data.T).T[:,1:]
+    
+    def barycentric_coordinates(data:np.ndarray,vertices:np.ndarray)-> np.ndarray:
         """_summary_
         get barycentric coordinates wrt to the simplex specified by vertices for the data
 
@@ -17,11 +108,17 @@ class SimplexPoly:
             np.ndarray: _description_
         """
         #checking that dimensions are correct 
-        n_datapoints , n_dim = np.shape(data)
+        
+        if len(data.shape) == 2:
+            n_datapoints , n_dim = np.shape(data)
+        else:
+            n_dim = len(data)
+            n_datapoints = 1
+        
         n_vertices, ndim = np.shape(vertices)
         
         if n_dim !=ndim: raise ValueError(f"dimensions of data and the vertices are not compatible {n_dim, ndim}")
-        if n_vertices != ndim +1: raise ValueError(f'number of vertices does not match the dimension of the data')
+        if n_vertices != ndim +1: raise ValueError(f'number of vertices does not match the degree of the data')
 
         #fill At matrix using slide 39 
         At_inv = np.ones((n_vertices,n_vertices))
@@ -29,23 +126,34 @@ class SimplexPoly:
         
         #make the datamatrix
         data_m = np.ones((n_vertices,n_datapoints))
-        data_m[1:,:] = data.T
+        
+        if n_datapoints ==1:
+            data_m[1:] = data.reshape(-1,1)
+        else:
+            data_m[1:,:] = data.T
         
         return np.linalg.inv(At_inv) @ data_m
     
-    def get_kappas(dim: int, degree:int):
+    def generate_multi_indices(data_dim: int, degree:int):
      """
-     Generate all non-negative integer tuples of length `dim`
+     
+     Generate all non-negative integer tuples of length 
      whose elements sum to `degree`, sorted in descending lexicographic order.
      """
      # All combinations in [0, degree]^dim
-     candidates = [p for p in product(range(degree + 1), repeat=dim) if sum(p) == degree]
+     candidates = [p for p in product(range(degree + 1), repeat=data_dim) if sum(p) == degree]
 
      # Sort them in descending lexicographic order
      sorted_tuples = sorted(candidates, reverse=True)
 
      return np.array(sorted_tuples)
-        
+    
+    def basis_function_coefficients(multi_indices:np.ndarray):
+        d = np.sum(multi_indices,1)[0]
+        return factorial(d) /np.prod(factorial(multi_indices),1)
+    
+    def get_basis_function(B_m_single, multi_indices):
+        return np.prod(B_m_single ** multi_indices,1)
     
     def get_datapoints_index_in_simplex(data:np.ndarray,vertices:np.ndarray)-> np.ndarray:
         """ Function that checks whether the points in a cartesian coordinates system are within the simplex vertices
@@ -60,11 +168,17 @@ class SimplexPoly:
         """
         
         #checking that dimensions are correct 
-        n_datapoints , n_dim = np.shape(data)
+        
+        if len(data.shape) == 1:
+            n_datapoints = 1
+            n_dim = len(data)
+        else:
+            n_datapoints , n_dim = np.shape(data)
+            
         n_vertices, ndim = np.shape(vertices)
         
         if n_dim !=ndim: raise ValueError(f"dimensions of data and the vertices are not compatible {n_dim, ndim}")
-        if n_vertices != ndim +1: raise ValueError(f'number of vertices does not match the dimension of the vertice')
+        if n_vertices != ndim +1: raise ValueError(f'number of vertices does not match the dimension of the vertics')
         
         #use tsearch
         tri = Delaunay(vertices)
@@ -72,22 +186,116 @@ class SimplexPoly:
         
         return np.argwhere([s ==0])[:,1]
     
+    def get_N_B_coefficients(degree:int, dimension:int) -> int:
+        return int(comb(degree+dimension,dimension))
+    
+    def get_barycentric_within_simplex(data:np.ndarray,vertices:np.ndarray)-> np.ndarray:
+        #get datapoints within the simplex
+        filtered_datapoints = data[SimplexPoly.get_datapoints_index_in_simplex(data,vertices)]
+        return SimplexPoly.barycentric_coordinates(filtered_datapoints,vertices)
         
         
+    def make_B_matrix(data: np.ndarray, vertices: np.ndarray , degree:int):
+        
+        #get multi indices        
+        n_vertices, n_dim_simplex = vertices.shape
+        multi_indices = SimplexPoly.generate_multi_indices(n_vertices, degree) #multi_indices in descending order by magnitude [(2,0,0), (1,1,0), (1,0,1), (0,2,0), (0,1,1), (0,0,2) ] etc
+        
+        #Make B_matrix
+        B_m = SimplexPoly.get_barycentric_within_simplex(data,vertices)
+        _ ,n_data = B_m.shape
+        width_matrix, _  = multi_indices.shape
+        B_matrix = np.zeros((n_data,width_matrix))
+        
+        #get coefficient for each multi index in a list in descending order
+        coeffs = SimplexPoly.basis_function_coefficients(multi_indices)
+        
+        #fill the B_matrix with the coefficients
+        for i in range(n_data):
+            x = SimplexPoly.get_basis_function(B_m[:,i],multi_indices)
+            B_matrix[i] = coeffs * x
+        
+        return B_matrix
+    
+    def calculate_covariance(estimator,x,y,vertices,degree):
+        B = SimplexPoly.make_B_matrix(data = x, vertices =vertices, degree = degree)
 
+        n,k = B.shape
+        
+        y_prediction = estimator(x)
+        error = y_prediction - y
+        
+        variance = np.sqrt(np.mean(error **2)) / (n-k)
+        
+        return variance * np.linalg.inv(B.T @ B)
+        
+    def LSE_parameters(x:np.ndarray,y: np.ndarray,vertices: np.ndarray ,degree: int) -> np.ndarray:
+       
+        # make B-matrix -> In this matrix, everything that is not within the simplex is omitted 
+        B = SimplexPoly.make_B_matrix(data = x, vertices =vertices, degree = degree)
+        y = y[SimplexPoly.get_datapoints_index_in_simplex(data = x, vertices = vertices)] #also remove points outside the 
+        return np.linalg.solve(B.T @ B, B.T @ y)
+    
+    def LSE_covariance():
+        raise NotImplementedError
+    
+    def make_estimation_func(x: np.ndarray, y: np.ndarray, vertices: np.ndarray, order: int)
+        return EstimatorPoly(x,y,vertices,order)
+       
+    
+    def location_B_coefficients(vertices: np.ndarray,simplices: np.ndarray,polynomial_degree:int) -> np.ndarray:
+        """get the cartesian coordinates of the B_coefficients for visualisation
+
+        Args:
+            vertices (np.ndarray): The cartesian location of the vertices. Dim (N_vertices, dim_data)
+            simplices (np.ndarray): List of the vertices that form a simplex. dim (N_simplex, dim_data +1)
+            polynomial_degree (int): degree of the simplex polynomial
+
+        Returns:
+            np.ndarray: B_coefficient_locations cartestian coordinates of dim (N_simplices,N_multi_indices,data_dim)
+            list[str]: names of multi_indices
+        """
+        
+        if len(simplices.shape) ==1:
+            N_simplices =1
+            N_vertex_per_simplex = len(simplices)
+           
+        else:
+            N_simplices, N_vertex_per_simplex =  simplices.shape
+        N_data, data_dim = vertices.shape
+        
+        multi_indices = SimplexPoly.generate_multi_indices(N_vertex_per_simplex, polynomial_degree) 
+        bary_coordinates_indices = multi_indices/ polynomial_degree
+        
+        B_coefficient_locations = np.zeros((N_simplices,len(bary_coordinates_indices), data_dim))
+        coefficient_name = [",".join(str(i) for i in multi_index)  for multi_index in multi_indices]
+        
+        if N_simplices ==1:
+            B_coefficient_locations =  SimplexPoly.bary_to_cartesian(bary_coordinates_indices,vertices)
+            return B_coefficient_locations, coefficient_name
+        
+        for i,simplex in enumerate(simplices):
+            B_coefficient_locations[i] = SimplexPoly.bary_to_cartesian(bary_coordinates_indices,vertices[simplex])
+               
+        return B_coefficient_locations, coefficient_name
+        
 if __name__ == "__main__":
+    
+    def test(x):
+        return 4 * x[0] + 5 * x[1]
     
     
     vertices = np.array([[1,2],[0,0],[2,0]])
-    data = np.array([[1,1],[1.5,0.1],[0,2],[1,0.6],[0,2]])
-    
-    bary_unchecked = SimplexPoly.get_barycentric_coordinates(data,vertices)
-    
-    index_in_simplex = SimplexPoly.get_datapoints_index_in_simplex(data,vertices)
-    bary_checked = SimplexPoly.get_barycentric_coordinates(data[index_in_simplex,:],vertices)
-    
-    print( SimplexPoly.get_barycentric_coordinates(vertices,vertices))
-    
-
+    x = np.array([[0,0],[1.5,0.1],[0,2],[1,0.6],[0.2,0.4]])
+    y = test(x.T)
+    #y = 4 * np.ones(x.shape[0])
     
     
+    vert = np.array([[1,1],[1,0],[0,0]])
+    X = np.array([
+                  [0.4,0.2],
+                  [0.8,0.2],
+                  [0.8,0.6]])
+    B = SimplexPoly.make_B_matrix(X,vert,1)
+  
+   
