@@ -213,7 +213,7 @@ class SimplexPoly:
         #fill the B_matrix with the coefficients
         for i in range(n_data):
             x = SimplexPoly.get_basis_function(B_m[:,i],multi_indices)
-            B_matrix[i] = coeffs * x
+            B_matrix[i,:] = coeffs * x
         
         return B_matrix
     
@@ -239,7 +239,7 @@ class SimplexPoly:
     def LSE_covariance():
         raise NotImplementedError
     
-    def make_estimation_func(x: np.ndarray, y: np.ndarray, vertices: np.ndarray, order: int)
+    def make_estimation_func(x: np.ndarray, y: np.ndarray, vertices: np.ndarray, order: int):
         return EstimatorPoly(x,y,vertices,order)
        
     
@@ -266,16 +266,21 @@ class SimplexPoly:
         
         multi_indices = SimplexPoly.generate_multi_indices(N_vertex_per_simplex, polynomial_degree) 
         bary_coordinates_indices = multi_indices/ polynomial_degree
-        
-        B_coefficient_locations = np.zeros((N_simplices,len(bary_coordinates_indices), data_dim))
+        N_coefficients = len(bary_coordinates_indices)
+        B_coefficient_locations = np.zeros((N_simplices * N_coefficients, data_dim))
         coefficient_name = [",".join(str(i) for i in multi_index)  for multi_index in multi_indices]
+        coefficient_name = np.tile(np.array(coefficient_name),N_simplices)
         
         if N_simplices ==1:
             B_coefficient_locations =  SimplexPoly.bary_to_cartesian(bary_coordinates_indices,vertices)
             return B_coefficient_locations, coefficient_name
         
         for i,simplex in enumerate(simplices):
-            B_coefficient_locations[i] = SimplexPoly.bary_to_cartesian(bary_coordinates_indices,vertices[simplex])
+        
+            B_coefficient_locations[i*N_coefficients:(i+1)*N_coefficients] = SimplexPoly.bary_to_cartesian(bary_coordinates_indices,vertices[simplex])
+            
+        
+        if B_coefficient_locations.shape[0]  != len(coefficient_name): raise ValueError(f'coefficient location list length {B_coefficient_locations.shape[0]} != {len(coefficient_name)}length name coeficient list ')
                
         return B_coefficient_locations, coefficient_name
         

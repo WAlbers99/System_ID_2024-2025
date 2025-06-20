@@ -2,6 +2,7 @@ from src import Loader , DataProccesser, IEKF, NLSystem, Plotter, LSE
 import matplotlib.pyplot as plt
 import pandas as pd
 import numpy as np 
+import os
 
 
 def f_NL_func(t,x,u_dot:np.ndarray):
@@ -103,7 +104,7 @@ if __name__ == "__main__":
     #LSE estimator parameters 
     model_orders = range(1,20) #polynomial model order. 
     ignore_time= 3 #ignore some time at start cuz IEKF hasn't converged
-    training_percentage = 0.8
+    training_percentage = 0.5
     
     
     #Noise matrices
@@ -134,7 +135,6 @@ if __name__ == "__main__":
 
     #Least square estimation
     for model_order in model_orders:
-        model_order = 9 
         estimator = LSE( state_data = train_data.iloc[:,1:4].to_numpy(),
                          measurement_data= train_data.iloc[:,0].to_numpy(),model_order= model_order)
         theta, parameter_covariance = estimator.train(P=polynomial_for_LSE)
@@ -142,22 +142,47 @@ if __name__ == "__main__":
         y_estimated_own = estimator.predict(x=validation_data.iloc[:,1:4].to_numpy())
         y_true_own_val = validation_data.iloc[:,0].to_numpy()
         prediction_error_validation = rmse(y_estimated_own, y_true_own_val)
-        
-        
-        #print(f' Own Validation set')
-        #print(prediction_error_validation, f'{ np.abs(prediction_error_validation/np.mean(y_true_own_val))*100} % ')
+        print(f' Own Validation set')
+        print(prediction_error_validation, f'{ np.abs(prediction_error_validation/np.mean(y_true_own_val))*100} % ')
         
         special_validation_data = loader.load_validation_data()
-        y_estimated = estimator.predict(x=special_validation_data.iloc[:,1:4].to_numpy())
-        y_true = special_validation_data.iloc[:,0].to_numpy()
-        prediction_error_special_validation = rmse(y_estimated_own, y_true_own_val)
-       # print(f' Special Validation set')
-       # print(prediction_error_special_validation, f'{ np.abs(prediction_error_special_validation/np.mean(y_true))*100} % ')
+        y_estimated_special = estimator.predict(x=special_validation_data.iloc[:,1:4].to_numpy())
+        y_true_special = special_validation_data.iloc[:,0].to_numpy()
+        prediction_error_special_validation = rmse(y_estimated_special, y_true_special)
+        print(f' Special Validation set')
+        print(prediction_error_special_validation, f'{ np.abs(prediction_error_special_validation/np.mean(y_true_special))*100} % ')
         
-        break
+        
+        plt.close('all')
+        plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_true_own_val,fignum=9,title="True Cm LSE",
+                                           xlabel= r'$\alpha $',
+                                           ylabel= r'$\beta$',
+                                           zlabel=r"C_m")
+        plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_estimated_own,fignum=10,
+                                           title="Estimated Cm LSE",
+                                           xlabel= r'$\alpha $',
+                                           ylabel= r'$\beta$',
+                                           zlabel=r"C_m")
+        
+        plotter.plot_3d_surface_with_point(special_validation_data.iloc[:,1],special_validation_data.iloc[:,2],y_estimated_own,fignum=11,
+                                           title="Estimated Cm LSE",
+                                           xlabel= r'$\alpha $',
+                                           ylabel= r'$\beta$',
+                                           zlabel=r"C_m")
+        
+        
+        #store results
+        result_path = processor.get_storage_location(model_order)
         processor.store_parameters(theta, parameter_covariance, model_order)
         processor.store_RMSE(prediction_error_validation,np.mean(y_true_own_val), model_order, "own_validation")
-        processor.store_RMSE(prediction_error_special_validation,np.mean(y_true), model_order, "special_validation")
+        processor.store_RMSE(prediction_error_special_validation,np.mean(y_true_special), model_order, "special_validation")
+        
+        plt.figure(9)
+        plt.savefig(os.path.join(result_path, "true.png"))
+        
+        plt.figure(10)
+        plt.savefig(os.path.join(result_path, "estimated_own.png"))
+
         
 
         #RMSE list is form [model order, rmse own validation set, rmse special validation set]
@@ -172,11 +197,12 @@ if __name__ == "__main__":
     plt.plot(y_estimated_own, label= 'prediction')
     plt.ylabel("Cm")
     plt.legend()
+        
     
-    plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_true_own_val,fignum=9,title="True Cm")
-    plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_estimated_own,fignum=10,title="Estimated Cm")
-
-    plt.show()
+    #plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_true_own_val,fignum=9,title="True Cm")
+    #plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_estimated_own,fignum=10,title="Estimated Cm")
+#
+    #plt.show()
 
     #print(f'Parameter vector: {theta}')
     #print(parameter_covariance)

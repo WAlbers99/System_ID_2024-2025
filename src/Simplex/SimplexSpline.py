@@ -15,7 +15,10 @@ class Estimator:
     def __init__(self, coefficients:np.ndarray,
                       vertices:np.ndarray,
                       simplices: np.ndarray,
-                      polynomial_degree:int):
+                      polynomial_degree:int,
+                      B: np.ndarray,
+                      H: np.ndarray,
+                      M):
         
         #generate multi_indices
         N_simplices, N_dim_simplex = simplices.shape #for 2d datapoints -> N_dim_simplex = 3
@@ -24,9 +27,16 @@ class Estimator:
         #reshape coefficient vector into matrix where row index is the simplex number
         self.coefficients = coefficients.reshape((N_simplices,len(self.multi_indices))).T
         
+        self.polynomial_coefficients = SimplexPoly.basis_function_coefficients(self.multi_indices)
+        
         #vertices and simplices
         self.vertices = vertices
         self.simplices = simplices
+        
+        #meta data for trouble shooting
+        self.B = B
+        self.H = H
+        self.M = M #KKT
         
     
     def __call__(self,datapoints:np.ndarray) -> np.ndarray:
@@ -43,7 +53,7 @@ class Estimator:
         for result_index,simplex_index, bary_coord in zip(range(N_datapoints),I_map,bary_coordinates):
              #coef = coefficients[int(simplex_index),:]
              basis_func = SimplexPoly.get_basis_function(bary_coord,self.multi_indices)
-             results[result_index] = self.coefficients[:,int(simplex_index)] @ basis_func
+             results[result_index] = self.coefficients[:,int(simplex_index)] @ (self.polynomial_coefficients * basis_func)
         
         return results
         
@@ -126,7 +136,6 @@ class SimplexSpline:
             #get the bary_coordinates for the certain indices
             bary_coordinates[idx_in_simplex,:] = SimplexPoly.barycentric_coordinates(data[idx_in_simplex,:],vertices[simplex]).T
         
-        
         return Imap, bary_coordinates
    
             
@@ -174,6 +183,8 @@ class SimplexSpline:
         
     def make_global_H_matrix(vertices: np.ndarray, Simplices:np.ndarray, simplices_connected:np.ndarray, continuity_order: int, degree_polynomial: int):
         
+
+        
         #get dimension data from the simplices
         N_simplices, N_order_simplex = Simplices.shape
         
@@ -194,6 +205,8 @@ class SimplexSpline:
         
         N_rows = N_rows_per_boundary *N_boundary_simplices #data dim |* .. * ..
         
+        if continuity_order == -1:
+            return np.zeros((2,N_columns))
         
         H = np.zeros((N_rows,N_columns))
         
@@ -279,6 +292,7 @@ class SimplexSpline:
                     
             #update manual pointer to the row. We update it with the length of the diagonal in the simplex that is the continuity order away from the boundary
             start_row_index += degree_poly + 1 - order 
+            
         return lower_simplex, upper_simplex
         
         
@@ -321,38 +335,7 @@ class SimplexSpline:
         return LH_kappas, RH_kappas, gammas
 
     
-    #def make_callable_evaluate(coefficients:np.ndarray,
-    #                  vertices:np.ndarray,
-    #                  simplices: np.ndarray,
-    #                  polynomial_degree:int) -> callable :
-    #    
-    #    #generate multi_indices
-    #    N_simplices, N_dim_simplex = simplices.shape #for 2d datapoints -> N_dim_simplex = 3
-    #    multi_indices = SimplexPoly.generate_multi_indices(N_dim_simplex, polynomial_degree)
-    #    
-    #    #reshape coefficient vector into matrix where row index is the simplex number
-    #    coefficients = coefficients.reshape((N_simplices,len(multi_indices)))
-    #    
-    #    def evaluate_func(datapoints:np.ndarray) -> np.ndarray:
-    #        
-    #        if len(datapoints.shape) ==1:
-    #            N_datapoints = 1
-    #        else:
-    #            N_datapoints = datapoints.shape[0]
-    #            results = np.zeros(N_datapoints)
-#
-    #        #find the correct simplices
-    #        I_map, bary_coordinates = SimplexSpline.tsearchn(datapoints,vertices,simplices)
-    #        
-    #        #loop over all the datapoints and store them in the results index
-    #        for result_index,simplex_index, bary_coord in zip(range(N_datapoints),I_map,bary_coordinates):
-    #            #coef = coefficients[int(simplex_index),:]
-    #            basis_func = SimplexPoly.get_basis_function(bary_coord,multi_indices)
-    #            results[result_index] = coefficients[int(simplex_index),:] @ basis_func
-    #            
-    #        return results
-    #     
-    #    return evaluate_func
+   
     
     
     def Make_B_spline(data: np.ndarray,
@@ -362,7 +345,7 @@ class SimplexSpline:
                       connected_simplices:np.ndarray,
                       continuity_order: int,
                       polynomial_degree:int,
-                      method:int = 0 ) -> Tuple[callable, np.ndarray]:
+                      method:int = 0 ) -> Tuple[callable, np.ndarray, float]:
         
         B =  SimplexSpline.make_global_B_matrix(data,vertices,simplices, polynomial_degree)
         H = SimplexSpline.make_global_H_matrix(vertices= vertices,
@@ -371,8 +354,10 @@ class SimplexSpline:
                                        continuity_order =  continuity_order,
                                        degree_polynomial = polynomial_degree
                                        ) 
+        
+        M = SimplexSpline.make_KKT_matrices(B,H)
 
-        if not np.all(np.sum(H,axis=1) ==0):
+        if not np.all(np.abs(np.sum(H,axis=1)) < 1e-6 ):
             raise ValueError("Continuity matrix rows do not add up to 0")
         if not np.all(np.abs(np.sum(B,axis=1) -1) < 1e-6):
             raise ValueError("B matrix does not add up correctly")
@@ -392,13 +377,16 @@ class SimplexSpline:
             coefficients = covariance @ B_y
         
         else: 
-            maxmethod_number = 1
+            maxmethod_number = 2
             raise ValueError(f"Chosen method is not present. Max method number is {maxmethod_number}")
 
         evaluate_func = Estimator(coefficients = coefficients,
                                                              vertices = vertices,
                                                              simplices = simplices,
-                                                             polynomial_degree=polynomial_degree)
+                                                             polynomial_degree=polynomial_degree,
+                                                             B = B,
+                                                             H= H,
+                                                             M = M)
         
         #get the training error #TODO: rescaled the total covariance matrix if needed 
         train_predictions = evaluate_func(data)

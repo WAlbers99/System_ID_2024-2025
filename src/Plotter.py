@@ -139,7 +139,7 @@ class Plotter:
         plt.grid()
         plt.show()
     
-    def plot_simplices(self,vertices, simplices, ax=None, annotate=True, show_vertices=True):
+    def plot_simplices(self,vertices, simplices, ax=None, annotate=True, show_vertices=True, fignum = None):
         """
         Plot a mesh of simplices and annotate with simplex and vertex indices.
     
@@ -151,7 +151,8 @@ class Plotter:
         - show_vertices (bool): whether to label each vertex with its index
         """
         if ax is None:
-            fig, ax = plt.subplots()
+            if fignum: fig, ax = plt.subplots(fignum)
+            else: fig, ax = plt.subplots()
         
         # Draw simplex edges
         segments = []
@@ -180,6 +181,7 @@ class Plotter:
         #ax.set_aspect('equal')
         #ax.set_title('Simplicial Mesh with Indices')
         return ax
+    
     def overlay_scatter(self,ax, points, labels=None, cmap='tab10', marker='o', size=30, zorder=3, label_prefix='Class'):
  
         """
@@ -211,11 +213,11 @@ class Plotter:
                            label=f"{label_prefix} {label}",
                            zorder=zorder)
     
-            #ax.legend() 
+            ax.legend() 
 
         
     def plot_3d_surface_with_point(self,x, y, z, highlight_xy= None, xlabel= 'x', ylabel='y', zlabel=None,
-                               title=None, xlims=None, ylims=None, grid=False, fignum=0):
+                               title=None, xlims=None, ylims=None, zlims=None, grid=False, fignum=0):
         
         """
         Plots a 3D surface from scattered (x, y, z) data and highlights a point.
@@ -224,7 +226,7 @@ class Plotter:
         - x, y, z: 1D arrays of coordinates and corresponding z values.
         - highlight_xy: tuple (x0, y0) to highlight on the surface.
         - xlabel, ylabel, zlabel, title: optional axis labels and plot title.
-        - xlims, ylims: optional axis limits.
+        - xlims, ylims, zlims: optional axis limits.
         - grid: boolean, whether to show grid (default False).
         - fignum: figure number (default 0).
 
@@ -258,10 +260,11 @@ class Plotter:
         # Set optional axis limits
         if xlims: ax.set_xlim(xlims)
         if ylims: ax.set_ylim(ylims)
+        if zlims: ax.set_zlim(zlims)
 
         if grid: ax.grid(True)
 
-        ax.legend()
+        #ax.legend()
         return ax
     
     
@@ -282,6 +285,40 @@ class Plotter:
                 
         
         return ax
+    
+    def plot_3d_scatter(self,x, y, z, 
+                    point_labels=None, 
+                    xlabel='X Axis', ylabel='Y Axis', zlabel='Z Axis', 
+                    title='3D Scatter Plot',
+                    ax=None, fignum=None):
+        """
+        Plots a 3D scatter plot with optional point labels and axis labels.
         
+        Parameters:
+        - x, y, z: Lists or arrays of coordinates
+        - point_labels: Optional list of labels for each point
+        - xlabel, ylabel, zlabel: Axis labels
+        - title: Title of the plot
+        - ax: Optional matplotlib 3D axis to plot on
+        - fignum: Optional figure number to create a new figure if ax is None
+        """
+        if ax is None:
+            fig = plt.figure(num=fignum)
+            ax = fig.add_subplot(111, projection='3d')
+    
+        ax.scatter(x, y, z, c='r', marker='o')
+    
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(ylabel)
+        ax.set_zlabel(zlabel)
+        ax.set_title(title)
+    
+        if point_labels is not None:
+            
+            for xi, yi, zi, label in zip(x, y, z, point_labels):
+                ax.text(xi, yi, zi, label, size=10, zorder=1)
+        
+        return ax
+
 
     
