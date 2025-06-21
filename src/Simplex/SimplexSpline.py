@@ -23,10 +23,10 @@ class Estimator:
         #generate multi_indices
         N_simplices, N_dim_simplex = simplices.shape #for 2d datapoints -> N_dim_simplex = 3
         self.multi_indices = SimplexPoly.generate_multi_indices(N_dim_simplex, polynomial_degree)
+        self.N_coefficients_per_simplex = len(self.multi_indices)
         
-        #reshape coefficient vector into matrix where row index is the simplex number
-        self.coefficients = coefficients.reshape((N_simplices,len(self.multi_indices))).T
-        
+        #get coefficient vector and the multi_index coefficiets
+        self.coefficients = coefficients
         self.polynomial_coefficients = SimplexPoly.basis_function_coefficients(self.multi_indices)
         
         #vertices and simplices
@@ -38,6 +38,8 @@ class Estimator:
         self.H = H
         self.M = M #KKT
         
+    def store_variance(self,variance):
+        self.variance = variance
     
     def __call__(self,datapoints:np.ndarray) -> np.ndarray:
         
@@ -50,10 +52,19 @@ class Estimator:
         #find the correct simplices
         I_map, bary_coordinates = SimplexSpline.tsearchn(datapoints,self.vertices,self.simplices)
         #loop over all the datapoints and store them in the results index
-        for result_index,simplex_index, bary_coord in zip(range(N_datapoints),I_map,bary_coordinates):
-             #coef = coefficients[int(simplex_index),:]
-             basis_func = SimplexPoly.get_basis_function(bary_coord,self.multi_indices)
-             results[result_index] = self.coefficients[:,int(simplex_index)] @ (self.polynomial_coefficients * basis_func)
+        for location in range(N_datapoints):
+             
+            #grab bary coordinates and simplex number
+            bary_coord = bary_coordinates[location]
+            simplex_index = I_map[location]
+            
+            #Evaluate the basis functions and store it in a row
+            basis_func = self.polynomial_coefficients * SimplexPoly.get_basis_function(bary_coord,self.multi_indices)
+            
+            #Multiply basis functions with the coefficients -> result
+            start_index = simplex_index * self.N_coefficients_per_simplex
+            end_index = start_index  + self.N_coefficients_per_simplex
+            results[location] = self.coefficients[start_index:end_index] @  basis_func
         
         return results
         
@@ -111,7 +122,7 @@ class SimplexSpline:
         
         return Gamma @ C_free, covariance
     
-    def tsearchn(data:np.ndarray,vertices:np.ndarray,simplices:np.ndarray):
+    def tsearchn(data:np.ndarray,vertices:np.ndarray,simplices:np.ndarray) -> Tuple[np.ndarray,np.ndarray]:
 
         #Implementation of Imap from tsearchn in matlab
         
@@ -124,7 +135,7 @@ class SimplexSpline:
         
         #setup initial arrays for the result
         Imap = -1*np.ones(N_datapoints,dtype=np.int8)
-        bary_coordinates = np.ones((N_datapoints,n_dim+1)) 
+        bary_coordinates = 100*np.ones((N_datapoints,n_dim+1)) #high value immediately is immediately noted if it remains 
         
         
         for simplex_number,simplex in enumerate(simplices): 
@@ -139,20 +150,23 @@ class SimplexSpline:
         return Imap, bary_coordinates
    
             
-    def make_global_B_matrix(data:np.ndarray,vertices:np.ndarray,simplices:np.ndarray, degree:int):
+    def make_global_B_matrix(data:np.ndarray,Y: np.ndarray,vertices:np.ndarray,simplices:np.ndarray, degree:int):
         
+        #input cleaning and defining
         N_simplices, dim_barycoords = simplices.shape
         N_datapoints, dim_data = data.shape
         
+        if len(Y) != N_datapoints: raise ValueError(f'Dimensions of the input data and output data do not match: {N_datapoints}, {len(Y)}' )
+        
+        #s
         N_B_coeficients = SimplexPoly.get_N_B_coefficients(degree, dim_data)
-        
-        B = np.zeros((N_datapoints,N_simplices *N_B_coeficients ))
-        
         Imap,BaryCoords = SimplexSpline.tsearchn(data, vertices, simplices)
         
         
         
         #make diagonal block matrix by stepping through each simplex
+        B = np.zeros((N_datapoints,N_simplices *N_B_coeficients ))
+        Y_reordered = np.zeros(N_datapoints)
         row_index = 0
         for simplex_number,simplex in enumerate(simplices):
            
@@ -164,9 +178,13 @@ class SimplexSpline:
             #update global Bmatrix
             N_local_datapoints = len(indices)
             B[row_index: row_index+N_local_datapoints, simplex_number*N_B_coeficients: simplex_number*N_B_coeficients+N_B_coeficients] = local_B
-            row_index += N_local_datapoints
+            
+            #update reordered Y matrix
+            Y_reordered[row_index: row_index+N_local_datapoints] = Y[indices]
 
-        return B
+            #update row index
+            row_index += N_local_datapoints
+        return B, Y_reordered
     
 
     def find_index_for_indices(A,B):
@@ -183,8 +201,45 @@ class SimplexSpline:
         
     def make_global_H_matrix(vertices: np.ndarray, Simplices:np.ndarray, simplices_connected:np.ndarray, continuity_order: int, degree_polynomial: int):
         
+        """
+        Construct the global continuity constraint matrix H for a B-spline defined over a simplicial complex.
 
-        
+        This matrix enforces continuity conditions (up to a specified order) between B-spline basis functions
+        defined on adjacent simplices in the mesh. Each pair of connected simplices contributes a set of linear
+        constraints corresponding to shared boundary conditions.
+
+        Parameters
+        ----------
+        vertices : np.ndarray
+            Array of shape (V, d) representing the coordinates of the vertices.
+        Simplices : np.ndarray
+            Array of shape (S, d+1) where each row contains indices into `vertices` that define a simplex.
+        simplices_connected : np.ndarray
+            Array of shape (B, 2), where each row contains the indices of two connected simplices sharing a common face.
+        continuity_order : int
+            The order of continuity to enforce across simplex boundaries (e.g., 0 = C⁰, 1 = C¹).
+        degree_polynomial : int
+            Degree of the local polynomial basis functions.
+
+        Returns
+        -------
+        H : np.ndarray
+            The global constraint matrix of shape (N_constraints, N_total_coefficients), where each row represents
+            a continuity constraint across a shared simplex boundary.
+
+        Raises
+        ------
+        ValueError
+            If `continuity_order` is greater than the polynomial degree + 1, or if input dimensions are inconsistent.
+
+        Notes
+        -----
+        - The resulting matrix H can be combined with the design matrix B to form a KKT system or null-space
+          formulation for constrained least-squares fitting.
+        - Internally uses local continuity constraints between each simplex pair via `continuity_two_simplices`.
+        - If `continuity_order == -1`, a dummy (2-row) zero matrix is returned.
+        """
+
         #get dimension data from the simplices
         N_simplices, N_order_simplex = Simplices.shape
         
@@ -240,13 +295,50 @@ class SimplexSpline:
     
     
     def continuity_two_simplices( vertices: np.ndarray, simplices: np.ndarray, simplex1_idx:int, simplex2_idx:int, continuity_order: int, degree_poly: int ):
-        # returns the part of the row for the first simplex and for the second simplex seperate
-        
+        """
+        Construct continuity constraint rows between two adjacent simplices.
+
+        This function computes the contribution of each of two adjacent simplices to the global continuity
+        constraint matrix. These constraints enforce continuity up to a given order between basis functions
+        defined on each simplex.
+
+        Parameters
+        ----------
+        vertices : np.ndarray
+            Array of vertex coordinates (V x d), where V is the number of vertices and d is the spatial dimension.
+        simplices : np.ndarray
+            Array of simplex definitions (S x (d+1)), where each row contains indices into `vertices`.
+        simplex1_idx : int
+            Index of the first (reference) simplex in the `simplices` array.
+        simplex2_idx : int
+            Index of the adjacent (neighboring) simplex.
+        continuity_order : int
+            The desired order of continuity across the shared facet (e.g., 0 for C⁰, 1 for C¹).
+        degree_poly : int
+            Degree of the local polynomial basis functions used in the B-spline formulation.
+
+        Returns
+        -------
+        lower_simplex : np.ndarray
+            Matrix block representing constraint coefficients associated with the first simplex.
+        upper_simplex : np.ndarray
+            Matrix block representing constraint coefficients associated with the second simplex.
+
+        Notes
+        -----
+        - The continuity constraints are constructed in barycentric coordinates.
+        - The returned matrices can be assembled into a global continuity matrix H.
+        - Constraints of order 0 enforce function value continuity (C⁰), order 1 enforces first derivative continuity (C¹), etc.
+        - Internally uses geometric arguments from simplex theory and basis expansions across shared facets.
+        """
+        # get the simplex vertices
         simplex1 = simplices[simplex1_idx,:]
         simplex2 = simplices[simplex2_idx,:]
         
+        #now hardcoded but could be set dynamically later
         data_dim = 2
-        #get general_kappas 
+        
+        #get general kappas 
         kappas = SimplexPoly.generate_multi_indices(data_dim+1,degree_poly)        
         
         #sizing of arrays
@@ -297,6 +389,26 @@ class SimplexSpline:
         
         
     def make_KKT_matrices(B,H):
+        """
+        Construct the KKT (Karush-Kuhn-Tucker) system matrix for constrained least squares.
+
+        This function forms the augmented system matrix M that enforces equality constraints
+        of the form H @ c = 0 while minimizing the squared error ||B @ c - y||².
+
+        Parameters
+        ----------
+        B : np.ndarray
+            The design matrix (N x P), where each row contains basis function evaluations at a data point.
+        H : np.ndarray
+            The constraint matrix (C x P), enforcing continuity or other linear constraints on coefficients.
+
+        Returns
+        -------
+        M : np.ndarray
+            The augmented KKT matrix of shape (P + C) x (P + C), used in constrained optimization:
+                M = [[BᵀB, Hᵀ],
+                     [ H ,  0 ]]
+        """
         BTB = B.T @ B       
         HT = H.T          
         zero_block = np.zeros((H.shape[0], H.shape[0]))
@@ -324,7 +436,6 @@ class SimplexSpline:
         kappas = SimplexPoly.generate_multi_indices(data_dim+1, degree_dim)
         gammas = SimplexPoly.generate_multi_indices(data_dim+1, continuitity_order)
         
-        
         #left hand
         LH_kappas = kappas[kappas[:,position_out_plane_vertices[0]] == continuitity_order ]
     
@@ -346,8 +457,56 @@ class SimplexSpline:
                       continuity_order: int,
                       polynomial_degree:int,
                       method:int = 0 ) -> Tuple[callable, np.ndarray, float]:
+        """
+        Construct a global B-spline estimator from simplex-based data using one of several fitting methods.
+
+        This function builds the global B-matrix and continuity matrix H, solves the constrained least squares
+        problem to determine the B-spline coefficients, and returns an evaluation function along with the
+        scaled covariance matrix and estimated training variance.
+
+        Parameters
+        ----------
+        data : np.ndarray
+            The input data points (N x d) where N is the number of samples and d is the dimension.
+        Y : np.ndarray
+            Output values corresponding to each data point (N x 1).
+        vertices : np.ndarray
+            Vertices of the mesh (V x d), where V is the number of vertices.
+        simplices : np.ndarray
+            Array of simplices (S x (d+1)), where each row contains indices into `vertices` defining a simplex.
+        connected_simplices : np.ndarray
+            Adjacency information for each simplex used to enforce continuity across shared facets.
+        continuity_order : int
+            The continuity constraint (e.g., 0 for C⁰, 1 for C¹).
+        polynomial_degree : int
+            Degree of the polynomial used in each simplex basis function.
+        method : int, optional
+            Method used to solve for spline coefficients:
+            - 0: Lagrangian multiplier method (default)
+            - 1: Null-space method
+            - 2: Pseudo-inverse solution of KKT system
+
+        Returns
+        -------
+        evaluate_func : callable
+            A function that can evaluate the fitted B-spline model at arbitrary input points.
+        covariance : np.ndarray
+            Covariance matrix of the fitted coefficients, scaled by estimated noise variance.
+        training_variance : float
+            Estimated training variance (mean squared residual error scaled by degrees of freedom).
+
+        Raises
+        ------
+        ValueError
+            If the continuity matrix or B-matrix are invalid, or if an unsupported method is selected.
+
+        Notes
+        -----
+        This method assumes that the domain is partitioned into a simplicial mesh and constructs a globally
+        continuous B-spline basis using simplex splines. The problem is solved via constrained least squares.
+        """
         
-        B =  SimplexSpline.make_global_B_matrix(data,vertices,simplices, polynomial_degree)
+        B,Y =  SimplexSpline.make_global_B_matrix(data,Y,vertices,simplices, polynomial_degree)
         H = SimplexSpline.make_global_H_matrix(vertices= vertices,
                                        Simplices = simplices,
                                        simplices_connected = connected_simplices,
@@ -363,7 +522,6 @@ class SimplexSpline:
             raise ValueError("B matrix does not add up correctly")
 
         # calculate the coefficients 
-        #TODO: might be that the covariance needs to be scaled with the training data
         if method == 0:
             coefficients , covariance = SimplexSpline.langrangian_multiplier_method(B,H,Y)
         elif method == 1:
@@ -388,92 +546,20 @@ class SimplexSpline:
                                                              H= H,
                                                              M = M)
         
-        #get the training error #TODO: rescaled the total covariance matrix if needed 
+        #get the training error 
         train_predictions = evaluate_func(data)
         train_error = train_predictions - Y
         N_datapoints =  len(train_error)
         N_param = len(coefficients)
         training_variance = np.mean(train_error**2) / (N_datapoints - N_param)       
         
-        
-        #print(np.sqrt(np.mean( train_error**2))/ np.mean(Y)) #print rmse
-        
+        #rescale the covariance matrix based on the training_variance 
+        covariance = training_variance * covariance
+        evaluate_func.store_variance(np.diag(covariance))
+                
         return evaluate_func, covariance, training_variance
         
-    
-#    def make_continuity_matrix(data: np.ndarray ,vertices:np.ndarray, simplices:np.ndarray , continuity_order: int, degree_simplex: int):
-#        """This function only works with 2D inputs
-#
-#        Args:
-#            vertices (np.ndarray): _description_
-#            simplices (np.ndarray): _description_
-#            continuity_order (int): _description_
-#            degree_simplex (int): _description_
-#
-#        Raises:
-#            ValueError: _description_
-#            ValueError: _description_
-#        """
-#        N_vertices,data_dim = vertices.shape #vertices must be order from 0 -> N_simplices
-#        N_simplices, N_order_simplex = simplices.shape
-#        
-#        #input cleaning
-#        if degree_simplex < continuity_order  : raise ValueError(f'Continuity ({continuity_order}) is too high for degree of simplex polynomial ({degree_simplex})')
-#        if N_order_simplex != data_dim +1: raise ValueError(f'simplex order ({N_order_simplex}) is not consistend with dimension of the data ({data_dim})')
-#        
-#        #multi_indices
-#        kappas = SimplexPoly.generate_multi_indices(data_dim+1,degree_simplex)
-#        N_coefficient_single = len(kappas)
-#          
-#        gammas_for_all_orders = []
-#        #get gammas for all orders
-#        constrained_indices = []
-#        for order in range(continuity_order+1):
-#            constrained_indices.extend([kappa for kappa in kappas if kappa[1] == order])
-#            gammas_for_all_orders.append(SimplexPoly.generate_multi_indices(data_dim+1,order))
-#       
-#        #Initialize smoothiness matrix H such that H* c =0
-#        N_coefficients = N_coefficient_single * N_simplices
-#        N_constraints = len(constrained_indices) * (N_simplices-1) 
-#        H = np.zeros((N_constraints,N_coefficients)) #initialize
-#        
-#        #loop to fill the smoothness matrix. Each constraint is each own row 
-#        row = np.zeros(N_coefficients)
-#        for simplex_index in range(N_simplices-1):
-#            
-#            #go through each simplex (This part connects two simplices)
-#            #constrained_multi_index is the multi_index which is linked to another point in another simplex
-#            for i,constrained_multi_index in enumerate(constrained_indices): 
-#                simplex = simplices[simplex_index]
-#                next_simplex = simplices[simplex_index+ 1] 
-#                
-#                #get the order of continuity and the gammas for which it works 
-#                cont_order = constrained_multi_index[1] #the second index is the continuity order slide 
-#                gammas = gammas_for_all_orders[cont_order]
-#                
-#                #make calculations to fill the row for
-#                row = np.zeros(N_coefficients)
-#                
-#                #Constrained index of the lower simplex == -1 
-#                constrained_index = np.argwhere(np.all(kappas == constrained_multi_index,1)).flatten() + simplex_index* N_coefficient_single # adding the shift in the row based on the index of the simplex 
-#                row[constrained_index] = -1
-#                
-#                #get the linking coefficient for the next simplex
-#                out_of_simplex_vertex_index = np.setdiff1d(simplex, next_simplex)
-#                bary_coordinate = SimplexPoly.barycentric_coordinates(vertices[out_of_simplex_vertex_index],vertices[next_simplex]) #need the other simplex (slide 105)
-#                
-#                basis_coefficients = SimplexPoly.basis_function_coefficients(gammas)
-#                basis_functions = SimplexPoly.get_basis_function(bary_coordinate.T,gammas)
-#                
-#                linked_indices = np.argwhere(np.all(kappas == constrained_multi_index + gammas,1)).flatten() + (simplex_index + 1)* N_coefficient_single
-#                 
-#                row[linked_indices] = np.array([basis_coefficients @ basis_functions])
-#                  
-#                #Input into smoothness matrix
-#                H[i] = row
-#        
-#        return H
-#       
+
 
 if __name__ == "__main__":
     import time

@@ -59,7 +59,8 @@ class EstimatorPoly:
         B_m = SimplexPoly.barycentric_coordinates(datapoint,self.vertices)
     
         for idx in good_indices_lists:
-            result[idx] = self.param_coefficients @ (self.basis_coefficients *SimplexPoly.get_basis_function(B_m[:,idx],self.multi_indices))
+            
+            result[idx] = self.param_coefficients @ (self.basis_coefficients * SimplexPoly.get_basis_function(B_m[:,idx],self.multi_indices))
             
         return result
 
@@ -212,8 +213,8 @@ class SimplexPoly:
         
         #fill the B_matrix with the coefficients
         for i in range(n_data):
-            x = SimplexPoly.get_basis_function(B_m[:,i],multi_indices)
-            B_matrix[i,:] = coeffs * x
+            b_i = SimplexPoly.get_basis_function(B_m[:,i],multi_indices)
+            B_matrix[i,:] = coeffs * b_i
         
         return B_matrix
     
@@ -268,8 +269,12 @@ class SimplexPoly:
         bary_coordinates_indices = multi_indices/ polynomial_degree
         N_coefficients = len(bary_coordinates_indices)
         B_coefficient_locations = np.zeros((N_simplices * N_coefficients, data_dim))
-        coefficient_name = [",".join(str(i) for i in multi_index)  for multi_index in multi_indices]
-        coefficient_name = np.tile(np.array(coefficient_name),N_simplices)
+        
+        coefficient_name = [
+            f"$c^{{{i}}}_{{{','.join(str(j) for j in multi_index)}}}$"
+            for i in range(N_simplices)
+            for multi_index in multi_indices]
+
         
         if N_simplices ==1:
             B_coefficient_locations =  SimplexPoly.bary_to_cartesian(bary_coordinates_indices,vertices)
@@ -277,7 +282,7 @@ class SimplexPoly:
         
         for i,simplex in enumerate(simplices):
         
-            B_coefficient_locations[i*N_coefficients:(i+1)*N_coefficients] = SimplexPoly.bary_to_cartesian(bary_coordinates_indices,vertices[simplex])
+            B_coefficient_locations[i*N_coefficients:(i+1)*N_coefficients,:] = SimplexPoly.bary_to_cartesian(bary_coordinates_indices,vertices[simplex])
             
         
         if B_coefficient_locations.shape[0]  != len(coefficient_name): raise ValueError(f'coefficient location list length {B_coefficient_locations.shape[0]} != {len(coefficient_name)}length name coeficient list ')
