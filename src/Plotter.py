@@ -217,7 +217,7 @@ class Plotter:
 
         
     def plot_3d_surface_with_point(self,x, y, z, highlight_xy= None, xlabel= 'x', ylabel='y', zlabel=None,
-                               title=None, xlims=None, ylims=None, zlims=None, grid=False, fignum=0):
+                               title=None, xlims=None, ylims=None, zlims=None, grid=False, fignum=0, cmap = 'viridis'):
         
         """
         Plots a 3D surface from scattered (x, y, z) data and highlights a point.
@@ -240,14 +240,14 @@ class Plotter:
         fig = plt.figure(fignum)
         ax = fig.add_subplot(111, projection='3d')
         # Plot the surface using triangulation
-        surf = ax.plot_trisurf(x, y, z, cmap='viridis', alpha=0.8)
+        ax.plot_trisurf(x, y, z, cmap=cmap, edgecolor='none', linewidth=0)
 
         if highlight_xy is not None:
             x0, y0 = highlight_xy
             distances = np.sqrt((x - x0)**2 + (y - y0)**2)
             idx = np.argmin(distances)
             z0 = z[idx]
-            ax.scatter(x0, y0, z0, color='red', s=50, label=f'({x0}, {y0}, {z0:.2f})')
+            ax.scatter(x0, y0, z0, color='red', s=50, label=f'({x0}, {y0}, {z0:.2f})' ,edgecolor='none', linewidth=0)
             ax.legend()
         
         # Set optional labels and title

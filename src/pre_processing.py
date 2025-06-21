@@ -74,11 +74,18 @@ class DataProccesser:
         #store parameters
         np.savetxt(os.path.join(directory_path,"theta.csv"),theta,delimiter=",")
         np.savetxt(os.path.join(directory_path,"covariance.csv"),cov,delimiter=",")
+    
+    def store_parameters_spline(self, theta: np.ndarray, cov:np.ndarray, model_order:int,continuity_order:int):
+        
+        directory_path = self.get_storage_location_spline(model_order,continuity_order)
+
+        #store parameters
+        np.savetxt(os.path.join(directory_path,"theta.csv"),theta,delimiter=",")
+        np.savetxt(os.path.join(directory_path,"covariance.csv"),cov,delimiter=",")
             
             
     def get_storage_location(self, model_order:int) -> str:        
         stored_results = os.listdir(self.results_location)
-        
         
         filename = f"modelorder_{model_order}"
         directory_path = os.path.join(self.results_location,filename)
@@ -89,18 +96,38 @@ class DataProccesser:
             
         return directory_path
     
+    def get_storage_location_spline(self, model_order:int, continuity_order:int) -> str:        
+        
+        directory_path = self.get_storage_location(model_order)
+        stored_results = os.listdir(directory_path)
+        
+        filename = f"continuityorder_{continuity_order}"
+        directory_path = os.path.join(directory_path,filename)
+
+        if filename not in stored_results:
+            #make new folder for model order
+            os.makedirs(directory_path)
+            
+        return directory_path
+
+    
     def store_RMSE(self,RMSE_error: float, mean_data: float, model_order: int, type:str ):
         
         directory_path = self.get_storage_location(model_order)
+      
+        np.savetxt(os.path.join(directory_path,type + ".csv"),
+        np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100),mean_data]),delimiter=",")
         
+    def store_RMSE_spline(self,RMSE_error: float, mean_data: float, model_order: int, continuity_order:int, type:str ):
+        
+        directory_path = self.get_storage_location_spline(model_order,continuity_order)
         
         np.savetxt(os.path.join(directory_path,type + ".csv"),
-                   np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100)]),delimiter=",")
+        np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100),mean_data]),delimiter=",")
 
     def load_results(self, path: str, model_order: int):
         
         directory_path = os.path.join(path, f'modelorder_{model_order}')
-        
         theta = pd.read_csv(os.path.join(directory_path,'theta.csv'))
         covariance = pd.read_csv(os.path.join(directory_path,'covariance.csv'))
         own_validation = np.loadtxt(os.path.join(directory_path,'own_validation.csv'),delimiter=",")

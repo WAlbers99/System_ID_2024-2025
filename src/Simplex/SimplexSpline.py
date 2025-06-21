@@ -38,8 +38,9 @@ class Estimator:
         self.H = H
         self.M = M #KKT
         
-    def store_variance(self,variance):
-        self.variance = variance
+    def store_covariance(self,covariance):
+        self.variance = np.diag(covariance)
+        self.covariance = covariance
     
     def __call__(self,datapoints:np.ndarray) -> np.ndarray:
         
@@ -555,7 +556,7 @@ class SimplexSpline:
         
         #rescale the covariance matrix based on the training_variance 
         covariance = training_variance * covariance
-        evaluate_func.store_variance(np.diag(covariance))
+        evaluate_func.store_covariance(covariance)
                 
         return evaluate_func, covariance, training_variance
         
