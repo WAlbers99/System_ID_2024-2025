@@ -1,23 +1,22 @@
 from src.Simplex import SimplexGrid, SimplexPoly, SimplexSpline
-from src import Plotter,Loader , DataProccesser
+from src import Plotter,Loader , DataProccesser, validation
+
 
 import numpy as np
 from matplotlib import pyplot as plt
 
 
-def rmse(x:np.ndarray,y:np.ndarray):
-        return np.sqrt(np.mean( (x-y)* (x-y)))
-    
+
     
 if __name__ == "__main__":
         #parameters
         ignore_time= 3 #ignore some time at start cuz IEKF hasn't converged
         training_percentage = 0.6
         sampling_frequency = 100
-        Nx = 3
-        Ny = 3
-        polynomial_degree = 3
-        continuity_order = 1
+        Nx = 2
+        Ny = 2
+        polynomial_degree = 10
+        continuity_order = 3
 
 
         #initialize utility classes    
@@ -33,7 +32,6 @@ if __name__ == "__main__":
                                                             training_percentage=  training_percentage )
 
         special_val_data = loader.load_validation_data()
-        #make grid 
 
         #first make standard rectangular grid
         vertices = SimplexGrid.make_grid(mins=[-0.2,-0.2],
@@ -65,8 +63,7 @@ if __name__ == "__main__":
                                 method = 2)
     
         y_estimated_training = estimator(train_data.iloc[:,1:3].to_numpy())
-        training_rmse = rmse(y_estimated_training,train_data.iloc[:,0].to_numpy())
-        training_rmse_percentage = training_rmse / np.abs(np.mean(train_data.iloc[:,0].to_numpy()))*100
+        training_rmse, training_rmse_percentage, _ = validation.evaluate_residual_error(y_estimated_training,train_data.iloc[:,0].to_numpy())
         print(f'Model order: {polynomial_degree}, training relative error: {round(training_rmse_percentage,2)}%')
         
         Plot.plot_3d_surface_with_point(train_data.iloc[:,1],train_data.iloc[:,2],train_data.iloc[:,0], fignum=3,
@@ -79,6 +76,13 @@ if __name__ == "__main__":
                                         xlabel= r'$\alpha $',
                                         ylabel= r'$\beta$',
                                         zlabel=r"C_m")
-    
+        
+        validation.SplineValidation.autocorrelation(y_estimated_training,0.95,10)
+        validation.SplineValidation.B_coefficient_bounds(train_data.iloc[:,0].to_numpy(),y_estimated_training, estimator.coefficients,
+                                                         degree= polynomial_degree,continuity_order= continuity_order,fignum=12)
+        validation.SplineValidation.B_coefficient_variance_1dplot(estimator.variance,
+                                                         degree= polynomial_degree,continuity_order= continuity_order,fignum=13)
+        validation.SplineValidation.residual_1d_plot(train_data.iloc[:,0].to_numpy() -y_estimated_training,
+                                                         degree= polynomial_degree,continuity_order= continuity_order,fignum=14)
         #Plot.overlay_multi_indices(ax,B_coefficient_locations,len(simplices),B_names)
         plt.show()

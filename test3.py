@@ -24,13 +24,12 @@ def generate_random_points_in_square(N:int, length: float ,center=(1, -0.5),):
 plotter = Plotter()
 
 #params
-continuity_order = -1
+continuity_order =1
 simplex_poly_degree = 2
 L = 1
-Nx= 1
-Ny= 1
-N_sample_points = 100
-
+Nx= 3
+Ny= 3
+N_sample_points = 1000
 
 """ 
 #trouble_shoot_H
@@ -54,40 +53,27 @@ X = np.array([[0.2,0.8],
                   [0.8,0.3],
                   [0.8,0.6]])
 Y = np.array([-1,2,2,1])
-vertices = np.array([[0,1],[1,1],[1,0],[0,0]])
-simplices = np.array([[0,1,3],[1,2,3]])
+#vertices = np.array([[0,1],[1,1],[1,0],[0,0]])
+#simplices = np.array([[0,1,3],[1,2,3]])
 
 # make grid 
-#vertices = make_grid_origin(Lx= L,
-#                     Ly = L,
-#                     Nx = Nx,
-#                     Ny = Ny)
-#simplices = triangulate_grid(Nx,Ny)
+vertices = make_grid_origin(Lx= L,
+                     Ly = L,
+                     Nx = Nx,
+                     Ny = Ny)
+simplices = triangulate_grid(Nx,Ny)
 adjacent_simplices = find_adjacent_simplices(simplices)
 
 X = generate_random_points_in_square(N = N_sample_points,center=[0.5,0.5],length = L)
-Y = 4 * X[:,0]  +5 + 0.1 * np.random.normal(size= N_sample_points)
-print(vertices)
-print(simplices)
+Y = 4 * X[:,0] * (3 + X[:,1]) + X[:,0]**2 + X[:,1]**3  +5 + 0.1 * np.random.normal(size= N_sample_points)
 
 
 B_spline , covariance, training_variance = SimplexSpline.Make_B_spline(X,Y,
                                                          vertices,simplices,adjacent_simplices,
                                                          continuity_order, simplex_poly_degree, 
-                                                         method = 2)
+                                                         method = 0)
 
 y_predict = B_spline(X)
-print(np.diag(covariance))
-#print()
-#print(B_spline.B)
-#print()
-#print(B_spline.H)
-#print()
-#print(B_spline.M)
-#print()
-print(f'coefficients:' )
-print(B_spline.coefficients)
-xx = np.meshgrid()
 
 # --- B_spline.B ---
 rows_B, cols_B = B_spline.B.shape
@@ -108,15 +94,15 @@ plt.title("B_spline.H")
 plt.colorbar()
 
 
-
 B_coefficient_locations, B_names = SimplexPoly.location_B_coefficients(vertices,simplices,simplex_poly_degree)
 B_coefficient_locations = np.reshape( B_coefficient_locations, (len(B_names),B_coefficient_locations.shape[-1] ))
 plotter.plot_3d_surface_with_point(X[:,0],X[:,1],Y,title = 'true' ,fignum=0)
 ax = plotter.plot_3d_surface_with_point(X[:,0],X[:,1],y_predict,title = 'estimated', fignum=1)
 plotter.plot_3d_surface_with_point(X[:,0],X[:,1],y_predict - Y,title = 'error', fignum=2)
-plotter.plot_3d_scatter(B_coefficient_locations[:,0],B_coefficient_locations[:,1],B_spline.coefficients.flatten("c"), ax= ax,point_labels=B_names)
+plotter.plot_3d_scatter(B_coefficient_locations[:,0],B_coefficient_locations[:,1],B_spline.coefficients.flatten("F"), ax= ax,point_labels=B_names)
 
 ax2 = plotter.plot_simplices(vertices,simplices)
+
 
 I_map ,_ = SimplexSpline.tsearchn(X,vertices,simplices)
 ax = plotter.plot_simplices(vertices, simplices)

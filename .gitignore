@@ -174,4 +174,4 @@ cython_debug/
 .pypirc
 .results1/*
 .results2/*
-results3/*
+.results3/*
