@@ -3,6 +3,7 @@ import scipy.signal
 import scipy.stats 
 import matplotlib.pyplot as plt
 from typing import Optional
+import os
 
 
 def autocorrelation(x:np.ndarray, confidence_bounds: float= None, fignum:int = 0, dt:float = 1, title: str = ""):
@@ -208,7 +209,22 @@ def B_coefficient_bounds(data:np.ndarray,estimated_data:np.ndarray, coefficients
 
         return ax
     
+
+def load_rmse_grid(results_dirs:str, type_value: int):
+    #TODO: Load all the results for a certain grid. 
+    # results_dir -> results3/grid
+    typename = ['trainiing.csv', 'own_validation.csv', 'special_validation.csv']
+    model_order_dirs = os.listdir(results_dirs)
     
+    for model_order_dir in model_order_dirs:
+        local_dir = os.path.join(results_dirs,model_order_dir)
+        cont_order_dirs = os.listdir(local_dir)
+        
+        for cont_order_dir in cont_order_dirs:
+            filename = os.path.join(local_dir,cont_order_dir,typename[type_value])
+            results = np.loadtxt()
+
+        
 
     
     
