@@ -9,22 +9,66 @@ class Plotter:
         self.headers = ['Cm','alpha_m (rad)', 'beta_m (rad)', 'V_m (m/s)', "u_dot (m/s^2)", "v_dot (m/s^2)", "w_dot (m/s^2)"]
 
     def plot(self, data, headers = ""):
-        plt.plot(data)
-        plt.title(headers)
+        fig, ax = plt.subplots(1,1)
+        ax.plot(data)
+        ax.set_title(headers)
+        self.add_grid(ax)
+        return ax
+    
+    def clean_var_name(self, varname: str) -> str:
+        
+        """ Cleans and formats variable names for plotting
+        I hate this too but it it works"""
+        
+        unit_fix =varname.replace('(','[').replace(')',']')
+
+        if 'cov' in unit_fix.lower():
+            unit_fix =  f'Variance of {unit_fix[4:]}'
+        
+        if unit_fix == 'Cm':
+            unit_fix = unit_fix.replace('Cm', r'$C_m$')
+        
+        if 'C_alpha_up' in unit_fix:
+            unit_fix = unit_fix.replace('C_alpha_up', r'$C_{\alpha_{up}}$')
+        
+        elif any(x in unit_fix for x in ['alpha_m', 'beta_m', 'V_m']):
+            unit_fix = unit_fix.replace('alpha_m', r'$\alpha_m$').replace('beta_m', r'$\beta_m$').replace('V_m', r'$V_m$')
+        
+        elif any(x in unit_fix for x in ['alpha', 'beta', 'V']):
+           unit_fix = unit_fix.replace('alpha', r'$\alpha$').replace('beta', r'$\beta$').replace('V', r'$V$')
 
         
+        return unit_fix
+         
+    def add_grid(self, ax):
+        """
+        Adds a minor grid to the given axis.
+        
+        Parameters:
+        - ax: matplotlib Axes object
+        """
+        ax.minorticks_on()
+        ax.grid(which='minor', linestyle=':', linewidth=0.5, color='gray', alpha=0.7)
+        ax.grid(which='major', linestyle='-', linewidth=1, color='black', alpha=0.9)
+    
+    def xlims(self, ax, indices, correction_factor=1):    
+        xlims = (min(indices) * correction_factor, max(indices) * correction_factor)
+        ax.set_xlim(xlims)
+    
     def plot_raw_data(self, data):
 
         fig,axs = plt.subplots(2,2)
         axs = axs.flatten()
-
+        fig.suptitle('Unfiltered Raw data')
         for i,variable in enumerate(self.headers):
             if i == 4: break
-            #axs[i].scatter(np.arange(len(data[variable])),data[variable], s = 1)
-            axs[i].plot(data.index *1 ,data[variable])
-            axs[i].set_title(variable)
+            
+            axs[i].plot(data.index * 0.01, data[variable])
+            y_label = self.clean_var_name(variable)
+            axs[i].set_ylabel(y_label)
             axs[i].set_xlabel('t [s]')
-        
+            self.xlims(axs[i], data.index, 0.01)
+            self.add_grid(axs[i])
         return axs
         
     def plot_estimated_measurements(self,data):
@@ -40,11 +84,11 @@ class Plotter:
         for i in range(N_states):
             #Plot data and data +- variance 
             axs[i].plot(time_axs, data[:,i], color = 'b') 
-            
-            
-            axs[i].set_title(varnames[i])
+
+            axs[i].set_ylabel(self.clean_var_name(varnames[i]))
             axs[i].set_xlabel('t [s]')
-            axs[i].grid()
+            self.xlims(axs[i], time_axs)
+            self.add_grid(axs[i])
             
         return axs
     
@@ -62,16 +106,17 @@ class Plotter:
         
         for i in range(N_states):
             #Plot data and data +- variance 
-            axs[i].plot(time_axs, data[:,i], color = 'b', label = 'Estimated States') 
+            axs[i].plot(time_axs, data[:,i], color = 'b', label = 'State estimate') 
             
             
-            axs[i].plot(time_axs, data[:,i]+ 3*std_dev[:,i], linestyle = '--', color = "r", label = r'3 $\sigma$  ') #
+            axs[i].plot(time_axs, data[:,i]+ 3*std_dev[:,i], linestyle = '--', color = "r", label = r'State estimate $\pm$ 3 $\sigma$  ') #
             axs[i].plot(time_axs, data[:,i]- 3*std_dev[:,i], linestyle = '--', color = "r") 
 
-            axs[i].set_title(varnames[i])
+            axs[i].set_ylabel(self.clean_var_name(varnames[i]))
             axs[i].set_xlabel('t [s]')
-            axs[i].grid()
-        
+            self.add_grid(axs[i])
+            self.xlims(axs[i], time_axs)
+            axs[i].legend()        
         return axs
 
     def compare_measurements(self,KF_estimate,raw_data, Corrected = False):
@@ -97,17 +142,22 @@ class Plotter:
             axs[i].plot(time_axs, raw_data[self.headers[i+1]], color = 'b'       , label = legendlabel[0])
             axs[i].plot(time_axs, KF_estimate[:,i], color = 'r', linestyle = '--', label = legendlabel[1]) 
             
-            axs[i].set_title(varnames[i])
+            axs[i].set_ylabel(self.clean_var_name(varnames[i]))
             axs[i].set_xlabel('t [s]')
-            axs[i].grid()
+            self.add_grid(axs[i])
             axs[i].legend()
-            
+            self.xlims(axs[i], time_axs)
         return axs
             
     def plot_variance(self,data, sensor_noise_var):
         
-        varnames = ['Cov u', 'Cov v', ' Cov w', 'cov C_alpha_up']
-        
+        varnames = ['Cov_u', 'Cov_v', 'Cov_w', 'cov_C_alpha_up']
+        lims = {
+            'Cov_u': (0, 0.05),
+            'Cov_v': (0, 0.5),
+            'Cov_w': (0, 0.5),
+            'cov_C_alpha_up': (0,1)
+        }
         fig, axs = plt.subplots(2,2)
         axs = axs.flatten()
         
@@ -118,13 +168,14 @@ class Plotter:
         for i in range(N_states):
             #Plot data and data +- variance 
             axs[i].plot(time_axs, data[:,i], color = 'b', label = 'Estimation covariance') 
-            axs[i].plot(time_axs, np.ones(len(time_axs)) * sensor_noise_var[i], color = 'r', linestyle = "--", label = 'Sensor covariance') 
+            axs[i].plot(time_axs, np.ones(len(time_axs)) * sensor_noise_var[i], color = 'r', linestyle = "--", label = 'Process noise covariance') 
             
-            axs[i].set_title(varnames[i])
+            axs[i].set_ylabel(self.clean_var_name(varnames[i]))
             axs[i].set_xlabel('t [s]')
-            axs[i].grid()
+            self.add_grid(axs[i])
             axs[i].legend()
-        
+            self.xlims(axs[i], time_axs)
+            axs[i].set_ylim(lims[varnames[i]])
         return axs
 
     def plot_single_simplex(self,alpha, beta, vertices):

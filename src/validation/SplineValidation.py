@@ -211,21 +211,59 @@ def B_coefficient_bounds(data:np.ndarray,estimated_data:np.ndarray, coefficients
     
 
 def load_rmse_grid(results_dirs:str, type_value: int):
-    #TODO: Load all the results for a certain grid. 
-    # results_dir -> results3/grid
-    typename = ['trainiing.csv', 'own_validation.csv', 'special_validation.csv']
+    """
+    Load RMSE-related metrics from a grid of model and continuity order directories.
+
+    This function traverses a directory structure organized by model and continuity orders,
+    reads RMSE data from specified result files, and returns the collected data along with
+    corresponding model and continuity orders.
+
+    Directory structure is expected to follow this format:
+        results_dirs/
+            model_order_*/            # e.g., model_order_2
+                continuity_order_*/   # e.g., continuity_order_1
+                    [result_file].csv # Based on type_value
+
+    Parameters
+    ----------
+    results_dirs : str
+        Path to the root results directory containing subdirectories for model orders.
+    type_value : int
+        Index to select one of the result files:
+            0 -> 'trainiing.csv'
+            1 -> 'own_validation.csv'
+            2 -> 'special_validation.csv'
+
+    Returns
+    -------
+    Tuple of np.ndarray:
+        - rmse_lists (np.ndarray): Array of shape (3, N), where each column contains:
+            [0] RMSE,
+            [1] RMSE as a percentage,
+            [2] Mean of the data.
+        - model_order_list (np.ndarray): Array of model orders corresponding to each row.
+        - continuity_order_lists (np.ndarray): Array of continuity orders corresponding to each row.
+    """
+    typename = ['training.csv', 'own_validation.csv', 'special_validation.csv']
     model_order_dirs = os.listdir(results_dirs)
     
+    model_order_list =[]
+    continuity_order_lists =[]
+    rmse_lists = []
+    
     for model_order_dir in model_order_dirs:
+        model_order_list.append(int(model_order_dir.split("_")[-1]))
         local_dir = os.path.join(results_dirs,model_order_dir)
         cont_order_dirs = os.listdir(local_dir)
         
         for cont_order_dir in cont_order_dirs:
+            continuity_order_lists.append(int(cont_order_dir.split("_")[-1]))
             filename = os.path.join(local_dir,cont_order_dir,typename[type_value])
-            results = np.loadtxt()
+            results = np.loadtxt(filename)
+            rmse_lists.append(results)
+            
 
-        
-
+    return np.array(rmse_lists).T, np.array(model_order_list), np.array(continuity_order_lists)
     
     
     

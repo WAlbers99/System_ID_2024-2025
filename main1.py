@@ -57,13 +57,13 @@ def run_IEKF(data, system, x0, P_0_0):
     #kalman filter to get the states and expected measurements 
     #KF_x and KF_measurement which will be used in post processing
     #to get alpha, beta, velocity 
-    for k in range(len(data)):
-        z = data.iloc[k,1:4].to_numpy()
-        uk = data.iloc[k,4:7].to_numpy()
+    for step in range(len(data)):
+        z = data.iloc[step,1:4].to_numpy()
+        uk = data.iloc[step,4:7].to_numpy()
         
-        KF_x[k,:], KF_measurement[k,:] = Kfilter.step_IEKF(z, uk)
-        variance_states[k,:] = Kfilter.get_estimated_variances()
-        cov_alpha_C_alpha[k] = Kfilter.get_cov_alpha_c_alpha()
+        KF_x[step,:], KF_measurement[step,:] = Kfilter.step_IEKF(z, uk)
+        variance_states[step,:] = Kfilter.get_estimated_variances()
+        cov_alpha_C_alpha[step] = Kfilter.get_cov_alpha_c_alpha()
     
     
     #post processing 
@@ -71,18 +71,20 @@ def run_IEKF(data, system, x0, P_0_0):
     aerodynamics_states =  post_processing(KF_measurement= KF_measurement, C_alpha_up=KF_x[-1,3]) 
     filtered_data = pd.DataFrame(np.array([data.iloc[:,0].to_numpy(),aerodynamics_states[:,0], aerodynamics_states[:,1],aerodynamics_states[:,2]]).T, columns =   ['Cm', 'alpha (rad)', "beta (rad)", "V (m/s)"])
     #filtered_data = pd.DataFrame(np.array([data.iloc[:,0].to_numpy(),KF_measurement[:,0],KF_measurement[:,1],KF_measurement[:,2]]).T, columns = ['Cm', 'alpha (rad)', "beta (rad)", "V (m/s)"])
-    loader.dump_KF_filtered_data(filtered_data)
+    # loader.dump_KF_filtered_data(filtered_data)
     
     ##plotting
     Plot = Plotter()    
- 
+    Plot.plot_raw_data(data)
+
     Plot.plot(cov_alpha_C_alpha, headers= 'Covariance alpha, C_alpha_up')
     Plot.plot_estimated_states(KF_x, variance_states)    
     Plot.plot_estimated_measurements(KF_measurement)
     Plot.compare_measurements(aerodynamics_states,data, Corrected= True)
     Plot.plot_variance(variance_states, np.diag(Q))
     
-    
+    plt.show()
+    return
     
 
 def rmse(x:np.ndarray,y:np.ndarray):
@@ -96,7 +98,8 @@ if __name__ == "__main__":
 
     #Simulation parameters
     sampling_frequency = 100
-    RunIEKF = False    
+    RunIEKF = True    
+    RunLse = False
     std_pos = 10
     P_0_0 =  np.diag([std_pos**2,std_pos**2,std_pos**2,4]) #inital covariance matrix for IEKF
     x0 = np.array([150,1,1,-0.3]) #estimated initial state
@@ -113,7 +116,7 @@ if __name__ == "__main__":
     
     #Initialize Utility Classes
     processor = DataProccesser('results1')
-    loader = Loader("data")  
+    loader = Loader(data_location="data")  
     plotter = Plotter()  
     system = NLSystem(f = f_NL_func, 
                       h = output_equation, 
@@ -125,14 +128,15 @@ if __name__ == "__main__":
         data = loader.load_raw_training_data()
         run_IEKF(data,system,x0,P_0_0)
         print(f'Kalman filter run and results saved in {loader.filtered_training_data_location}')
-    
+        plt.show()
     #preprocessing of data for LSE
     KF_filtered_data = loader.load_KF_Data()
     train_data, validation_data = processor.pre_process(KF_filtered_data, 
                                                         start_index=ignore_time *sampling_frequency, 
                                                         training_percentage=  training_percentage )
 
-
+    if not RunLse:
+        exit(0)
     #Least square estimation
     for model_order in model_orders:
         estimator = LSE( state_data = train_data.iloc[:,1:4].to_numpy(),
@@ -157,18 +161,18 @@ if __name__ == "__main__":
         plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_true_own_val,fignum=9,title="True Cm LSE",
                                            xlabel= r'$\alpha $',
                                            ylabel= r'$\beta$',
-                                           zlabel=r"C_m")
+                                           zlabel=r"r'$C_m$'")
         plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_estimated_own,fignum=10,
                                            title="Estimated Cm LSE",
                                            xlabel= r'$\alpha $',
                                            ylabel= r'$\beta$',
-                                           zlabel=r"C_m")
+                                           zlabel=r"r'$C_m$'")
         
         plotter.plot_3d_surface_with_point(special_validation_data.iloc[:,1],special_validation_data.iloc[:,2],y_estimated_own,fignum=11,
                                            title="Estimated Cm LSE",
                                            xlabel= r'$\alpha $',
                                            ylabel= r'$\beta$',
-                                           zlabel=r"C_m")
+                                           zlabel=r"r'$C_m$'")
         
         
         #store results
