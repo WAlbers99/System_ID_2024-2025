@@ -60,6 +60,15 @@ class DataProccesser:
         #train_data = data.iloc[1::2]   # Odd indices: 1, 3, 5, ...
         #val_data = data.iloc[0::2]     # Even indices: 0, 2, 4, ...
         
+        N_splits = 6
+        N_samples_per_split = int(np.ceil(data.shape[0]/N_splits))
+        
+        train_mask = np.tile(
+            np.r_[np.ones(N_samples_per_split), np.zeros(N_samples_per_split)],
+            reps=N_splits // 2)[:data.shape[0]]
+        
+        # train_data = data.loc[train_mask==1]
+        # val_data = data.loc[train_mask==0]
        
         
         train_data = data.sample(frac=training_percentage, random_state=3)

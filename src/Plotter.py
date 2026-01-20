@@ -8,10 +8,22 @@ class Plotter:
     def __init__(self):
         self.headers = ['Cm','alpha_m (rad)', 'beta_m (rad)', 'V_m (m/s)', "u_dot (m/s^2)", "v_dot (m/s^2)", "w_dot (m/s^2)"]
 
-    def plot(self, data, headers = ""):
+    def plot(self, data, headers = "", xlabel: str = False, ylabel: str = False):
         fig, ax = plt.subplots(1,1)
         ax.plot(data)
         ax.set_title(headers)
+        self.add_grid(ax)
+        return ax
+    
+    def plot_iterations(self, data, headers = "Number of IEKF iterations per time step", xlabel: str = "Time step", ylabel: str = "Number of iterations"):
+        fig, ax = plt.subplots(1,1)
+        time_instance = np.arange(len(data))*0.01
+        ax.plot(time_instance, data, color ='b')
+        ax.set_title(headers)
+        if xlabel:
+            ax.set_xlabel(xlabel)
+        if ylabel:
+            ax.set_ylabel(ylabel)
         self.add_grid(ax)
         return ax
     
@@ -23,7 +35,8 @@ class Plotter:
         unit_fix =varname.replace('(','[').replace(')',']')
 
         if 'cov' in unit_fix.lower():
-            unit_fix =  f'Variance of {unit_fix[4:]}'
+            var = unit_fix[4:]
+            unit_fix =  f'Standard deviation of {unit_fix[4:]}'
         
         if unit_fix == 'Cm':
             unit_fix = unit_fix.replace('Cm', r'$C_m$')
@@ -63,7 +76,7 @@ class Plotter:
         for i,variable in enumerate(self.headers):
             if i == 4: break
             
-            axs[i].plot(data.index * 0.01, data[variable])
+            axs[i].plot(data.index * 0.01, data[variable], color = 'b')
             y_label = self.clean_var_name(variable)
             axs[i].set_ylabel(y_label)
             axs[i].set_xlabel('t [s]')
@@ -98,7 +111,7 @@ class Plotter:
         
         fig, axs = plt.subplots(2,2)
         axs = axs.flatten()
-        
+        fig.suptitle(r"IEKF Estimated States with $\pm 3 \sigma$ bounds")
         (N_timesteps, N_states ) = np.shape(data)
         time_axs = np.arange(N_timesteps) * 0.01
         
@@ -119,16 +132,17 @@ class Plotter:
             axs[i].legend()        
         return axs
 
+    
     def compare_measurements(self,KF_estimate,raw_data, Corrected = False):
         
               
         if Corrected:
             varnames = ['alpha (rad)', 'beta (rad)', 'V (m/s)',]
-            legendlabel = ['raw', 'Corrected estimate']
+            legendlabel = ['Measured', 'Corrected estimate']
 
         else:    
             varnames = ['alpha_m (rad)', 'beta_m (rad)', 'V_m (m/s)',]
-            legendlabel = ['raw', 'Estimated']
+            legendlabel = ['Measured', 'Estimated']
         
         fig, axs = plt.subplots(1,3)
         axs = axs.flatten()
@@ -149,14 +163,14 @@ class Plotter:
             self.xlims(axs[i], time_axs)
         return axs
             
-    def plot_variance(self,data, sensor_noise_var):
+    def plot_variance(self,variances, data = None):
         
-        varnames = ['Cov_u', 'Cov_v', 'Cov_w', 'cov_C_alpha_up']
+        varnames = ['Cov_u (m/s)', 'Cov_v (m/s)', 'Cov_w (m/s)', 'cov_C_alpha_up']
         lims = {
-            'Cov_u': (0, 0.05),
-            'Cov_v': (0, 0.5),
-            'Cov_w': (0, 0.5),
-            'cov_C_alpha_up': (0,1)
+            'Cov_u (m/s)': (0,0.2 ),
+            'Cov_v (m/s)': (0,0.2 ),
+            'Cov_w (m/s)': (0,0.2 ),
+            'cov_C_alpha_up': (0,0.4)
         }
         fig, axs = plt.subplots(2,2)
         axs = axs.flatten()
@@ -167,15 +181,34 @@ class Plotter:
         
         for i in range(N_states):
             #Plot data and data +- variance 
-            axs[i].plot(time_axs, data[:,i], color = 'b', label = 'Estimation covariance') 
-            axs[i].plot(time_axs, np.ones(len(time_axs)) * sensor_noise_var[i], color = 'r', linestyle = "--", label = 'Process noise covariance') 
+            axs[i].plot(time_axs, np.sqrt(variances[:,i]), color = 'b', label = 'State std') 
+            # axs[i].plot(time_axs, np.ones(len(time_axs)) * sensor_noise_var[i], color = 'r', linestyle = "--", label = 'Process noise covariance') 
             
             axs[i].set_ylabel(self.clean_var_name(varnames[i]))
-            axs[i].set_xlabel('t [s]')
             self.add_grid(axs[i])
-            axs[i].legend()
+            
             self.xlims(axs[i], time_axs)
             axs[i].set_ylim(lims[varnames[i]])
+            
+            axs[i].set_xlabel('t [s]')
+            
+            if data is not None:
+                # axs[i].legend(loc = 'upper left')
+                axs2 = axs[i].twinx()
+                relative_uncertainty= np.abs(np.sqrt(variances[:,i]) /data[:,i]) * 100  
+                axs2.plot(time_axs,relative_uncertainty, color = 'r', label = 'Relative uncertainty')
+                axs2.legend(loc = 'upper right')
+                axs2.set_ylabel('Relative uncertainty %')
+                axs[i].legend(loc = 'upper left')
+
+                
+                # if i == 1 or i ==2:
+                #     axs2.set_ylim([0,25])
+                if i ==0:
+                    axs2.set_ylim([0,1])
+                else:
+                    axs2.set_ylim([0,5])
+
         return axs
 
     def plot_single_simplex(self,alpha, beta, vertices):
