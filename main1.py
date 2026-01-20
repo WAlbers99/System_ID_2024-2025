@@ -59,7 +59,7 @@ def run_IEKF(data, input_columns, measurement_columns, system, x0, P_0_0):
                    dt = 0.01,
                    system=system,
                    cov_estimation_error= P_0_0,
-                   epsilon= 1e-4,
+                   epsilon= 1e-3,
                    max_iter=1500)
     Kfilter.discretize_system()
     Kfilter.get_algebraic_Hx()
@@ -112,7 +112,14 @@ def run_IEKF(data, input_columns, measurement_columns, system, x0, P_0_0):
     
 
 def rmse(x:np.ndarray,y:np.ndarray):
+        assert x.shape == y.shape
+
         return np.sqrt(np.mean( (x-y)* (x-y)))
+
+def relative_rmse(x:np.ndarray, y:np.ndarray):
+     
+     assert x.shape == y.shape
+     return np.sqrt(np.mean( ((x- y)/ y)**2 ))
 
 if __name__ == "__main__":
 
@@ -122,14 +129,14 @@ if __name__ == "__main__":
 
     #Simulation parameters
     sampling_frequency = 100
-    RunIEKF = True    
-    RunLse = False
+    RunIEKF = False    
+    RunLse = True
     std_pos = 5
     P_0_0 =  np.diag([std_pos,std_pos,std_pos,4])**2 #inital covariance matrix for IEKF
     x0 = np.array([150,0,0,0]) #estimated initial state
     
     #LSE estimator parameters 
-    model_orders = range(1,5) #polynomial model order. 
+    model_orders = range(1,10) #polynomial model order. 
     ignore_time= 3 #ignore some time at start cuz IEKF hasn't converged
     training_percentage = 0.5
     
@@ -170,7 +177,7 @@ if __name__ == "__main__":
         #     system=system_initial,
         #     x0=x0,
         #     P_0_0=P_0_0)
-        plt.show()
+        # plt.show()
         
         
     #preprocessing of data for LSE
@@ -183,22 +190,23 @@ if __name__ == "__main__":
         exit(0)
     #Least square estimation
     for model_order in model_orders:
-        estimator = LSE( state_data = train_data.iloc[:,1:4].to_numpy(),
+        estimator = LSE( state_data = train_data.iloc[:,1:3].to_numpy(),
                          measurement_data= train_data.iloc[:,0].to_numpy(),model_order= model_order)
         theta, parameter_covariance = estimator.train(P=polynomial_for_LSE)
         
-        y_estimated_own = estimator.predict(x=validation_data.iloc[:,1:4].to_numpy())
-        y_true_own_val = validation_data.iloc[:,0].to_numpy()
+        y_estimated_own = estimator.predict(x=validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
+        y_true_own_val = validation_data.loc[:,"Cm"].to_numpy()
         prediction_error_validation = rmse(y_estimated_own, y_true_own_val)
-        print(f' Own Validation set')
-        print(prediction_error_validation, f'{ np.abs(prediction_error_validation/np.mean(y_true_own_val))*100} % ')
+        print(f"\n\nModel order: {model_order}")
+        print(f'----------\n Own Validation set')
+        print(f'RMSE: {prediction_error_validation:.2f}', f' relative rmse:{ 100* relative_rmse(y_estimated_own, y_true_own_val):.2f} % ')
         
         special_validation_data = loader.load_validation_data()
-        y_estimated_special = estimator.predict(x=special_validation_data.iloc[:,1:4].to_numpy())
-        y_true_special = special_validation_data.iloc[:,0].to_numpy()
+        y_estimated_special = estimator.predict(x=special_validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
+        y_true_special = special_validation_data.loc[:,"Cm"].to_numpy()
         prediction_error_special_validation = rmse(y_estimated_special, y_true_special)
-        print(f' Special Validation set')
-        print(prediction_error_special_validation, f'{ np.abs(prediction_error_special_validation/np.mean(y_true_special))*100} % ')
+        print(f'----------\n Special Validation set')
+        print(f'RMSE: {prediction_error_special_validation:.2f}', f'relative rmse: { 100* relative_rmse(y_estimated_special, y_true_special):.2f} % ')
         
         
         plt.close('all')
