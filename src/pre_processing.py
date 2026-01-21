@@ -6,19 +6,64 @@ class DataProccesser:
     def __init__(self, results_location):
         self.results_location = results_location
        
-    def pre_process(self,data, start_index = 0,training_percentage = 0.8):
+    def pre_process(self,data, training_segments , start_index = 0,training_percentage = 0.5):
         
         #ignore some time at the start
         data = data.iloc[start_index:,:]
-        
         #remove the glitched data       
         clean_data = self.clean_data_crude(data)
+        
+        
+
+        clean_data = self.break_dataset_on_glitches(clean_data)
+
         clean_data.reset_index(drop = True, inplace = True)
         
-        #return a trainingset and a testing set
-        return self.break_up_dataset(clean_data,training_percentage)[:]
+    
+        #split up dataset in the training and validation set
+        training_set, validation_set = self.split_by_segments(clean_data,training_segments)[:]
+        
+        n_training_set = training_set.shape[0]
+        n_validation_set = validation_set.shape[0]
+        n_datapoints =  n_training_set + n_validation_set
+        
+        # training set should be at max 50 % of the data
+        assert(n_training_set / n_datapoints <training_percentage , f"t")
+        
+        return  training_set, validation_set
         
     
+   
+    def break_dataset_on_glitches(self, data: pd.DataFrame):
+        # find if the dataset time_index is not sequential which indicates bad data
+        time_jumps = np.diff(data.index)
+        section = 0
+        section_list = [section]
+        
+        # add the section to a list so that it can be added to the dataframe at the end
+        for i in range(len(time_jumps)):
+            
+            # if time index is not sequential -> new section 
+            if time_jumps[i] > 1:
+                section +=1
+            
+            # add the section to the result list  
+            section_list.append(section)
+        
+        # np.diff returns an array that is one smaller 
+        # so add one section to match the dimension of the dat
+        # section_list.append(section)
+        
+        data['section'] =  section_list
+        
+        return data
+            
+            
+            
+        
+        
+        pass
+           
     def clean_data_crude(self,data: pd.DataFrame):
         return data[data['Cm'] < 0]
     
@@ -59,22 +104,32 @@ class DataProccesser:
         
         #train_data = data.iloc[1::2]   # Odd indices: 1, 3, 5, ...
         #val_data = data.iloc[0::2]     # Even indices: 0, 2, 4, ...
-        
-        N_splits = 6
-        N_samples_per_split = int(np.ceil(data.shape[0]/N_splits))
-        
-        train_mask = np.tile(
-            np.r_[np.ones(N_samples_per_split), np.zeros(N_samples_per_split)],
-            reps=N_splits // 2)[:data.shape[0]]
-        
-        # train_data = data.loc[train_mask==1]
-        # val_data = data.loc[train_mask==0]
-       
-        
-        train_data = data.sample(frac=training_percentage, random_state=3)
+
+        train_data = data.sample(frac=training_percentage)
         val_data = data.drop(train_data.index)
         
         return train_data, val_data
+    
+    def split_by_segments(self, data: pd.DataFrame, test_segments: list):
+        """
+        Splits the data into training and test sets based on segment indices.
+        
+        Parameters:
+        data (pd.DataFrame): The cleaned data with a 'section' column.
+        test_segments (list): List of segment indices to use for the test set.
+        
+        Returns:
+        tuple: (train_data, test_data) where train_data excludes the test segments and test_data includes only the test segments.
+        """
+        # Ensure 'section' column exists
+        if 'section' not in data.columns:
+            raise ValueError("Data must have a 'section' column. Run break_dataset_on_glitches first.")
+        
+        # Split data based on segments
+        test_data = data[data['section'].isin(test_segments)]
+        train_data = data[~data['section'].isin(test_segments)]
+        
+        return train_data, test_data
     
     def store_parameters(self, theta: np.ndarray, cov:np.ndarray, model_order:int):
         
@@ -141,7 +196,8 @@ class DataProccesser:
         covariance = pd.read_csv(os.path.join(directory_path,'covariance.csv'))
         own_validation = np.loadtxt(os.path.join(directory_path,'own_validation.csv'),delimiter=",")
         special_validation = np.loadtxt(os.path.join(directory_path,'special_validation.csv'),delimiter=",")
+        training_error = np.loadtxt(os.path.join(directory_path,'training_data.csv'),delimiter=",")
 
-        return theta, covariance, own_validation, special_validation
+        return theta, covariance, own_validation, special_validation, training_error
     
     

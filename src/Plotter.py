@@ -8,11 +8,19 @@ class Plotter:
     def __init__(self):
         self.headers = ['Cm','alpha_m (rad)', 'beta_m (rad)', 'V_m (m/s)', "u_dot (m/s^2)", "v_dot (m/s^2)", "w_dot (m/s^2)"]
 
-    def plot(self, data, headers = "", xlabel: str = False, ylabel: str = False):
-        fig, ax = plt.subplots(1,1)
+    def plot(self, data, headers:str = False, xlabel: str = False, ylabel: str = False, ax = None, grid_line = True):
+        
+        if not ax: fig, ax = plt.subplots(1,1)
+
         ax.plot(data)
-        ax.set_title(headers)
-        self.add_grid(ax)
+        if headers:ax.set_title(headers)
+        if grid_line: self.add_grid(ax)
+        
+        if xlabel:ax.set_xlabel(xlabel)
+        if xlabel:ax.set_ylabel(ylabel)
+        
+        
+        
         return ax
     
     def plot_iterations(self, data, headers = "Number of IEKF iterations per time step", xlabel: str = "Time step", ylabel: str = "Number of iterations"):
