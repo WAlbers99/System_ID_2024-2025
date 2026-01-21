@@ -26,11 +26,13 @@ def polynomial_for_LSE(x, max_order):
     alpha, beta = x[0], x[1]
     A = []
 
-    for total_degree in range(max_order + 1):
-        for i in range(total_degree + 1):
-            j = total_degree - i
-            term = (alpha ** i) * (beta ** j)
-            A.append(term)
+    # Loop over total degree d = i + j
+    for d in range(max_order + 1):
+        # For each d, generate terms alpha^i * beta^(d-i)
+        # in order i = 0..d  (so beta powers go down, alpha powers go up)
+        for i in range(d + 1):
+            j = d - i
+            A.append((alpha ** i) * (beta ** j))
 
     return A
 
@@ -110,13 +112,12 @@ def run_IEKF(data, input_columns, measurement_columns, system, x0, P_0_0):
     return filtered_data
     
 
+
 def rmse(x:np.ndarray,y:np.ndarray):
         assert x.shape == y.shape
-
         return np.sqrt(np.mean( (x-y)* (x-y)))
 
 def relative_rmse(x:np.ndarray, y:np.ndarray):
-     
      assert x.shape == y.shape
      return np.sqrt(np.mean( ((x- y)/ y)**2 ))
 
@@ -124,8 +125,8 @@ if __name__ == "__main__":
 
     # booleans
     RUNIEKF = False    
-    RUNLSE = False
-    SAVINGRESULTS = False
+    RUNLSE = True
+    SAVINGRESULTS = True
     
     
     #define varnames such that I don't need to type them everytime
@@ -140,9 +141,11 @@ if __name__ == "__main__":
     x0 = np.array([150,0,0,0]) #estimated initial state
     
     #LSE estimator parameters 
-    model_orders = range(2,20) #polynomial model order. 
-    ignore_time= 3 #ignore some time at start cuz IEKF hasn't converged
-    training_percentage = 0.5
+    model_orders = range(1,20) #polynomial model order. 
+    ignore_time= 6 #ignore some time at start cuz IEKF hasn't converged
+    training_percentage = 0.5 # minimum percentage to check 
+    training_sections = [0,2,3,6]
+
     
     
     #Noise matrices
@@ -160,9 +163,9 @@ if __name__ == "__main__":
                       R = R)
 
     
-    
+    data = loader.load_raw_training_data()
+
     if RUNIEKF:
-        data = loader.load_raw_training_data()
         result_data = run_IEKF(
             data=data,
             input_columns=[4,5,6],
@@ -178,9 +181,9 @@ if __name__ == "__main__":
     #preprocessing of data for LSE
     KF_filtered_data = loader.load_KF_Data()
     train_data, validation_data = processor.pre_process(KF_filtered_data, 
-                                                        start_index=ignore_time *sampling_frequency, 
+                                                        start_index= ignore_time * sampling_frequency, 
                                                         training_percentage=  training_percentage,
-                                                        training_segments= [0,2,3,6]
+                                                        training_segments= training_sections
                                                         )
 
 
@@ -203,35 +206,51 @@ if __name__ == "__main__":
         prediction_error_validation = rmse(y_estimated_own, y_true_own_val)
         
         print(f'----------\n Own Validation set')
-        print(f'RMSE: {prediction_error_validation:.5f}', f' relative rmse:{ 100* relative_rmse(y_estimated_own, y_true_own_val):.2f} % ')
+        print(f'RMSE: {prediction_error_validation:.5f}', 
+              f' relative rmse:{ 100* relative_rmse(y_estimated_own, y_true_own_val):.2f} % 0',
+              f' Mean error: {np.abs(np.mean(y_estimated_own- y_true_own_val)):.5f}')
+        
+        
         
         special_validation_data = loader.load_validation_data()
         y_estimated_special = estimator.predict(x=special_validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
         y_true_special = special_validation_data.loc[:,"Cm"].to_numpy()
         prediction_error_special_validation = rmse(y_estimated_special, y_true_special)
         print(f'----------\n Special Validation set')
-        print(f'RMSE: {prediction_error_special_validation:.5f}', f'relative rmse: { 100* relative_rmse(y_estimated_special, y_true_special):.2f} % ')
+        print(f'RMSE: {prediction_error_special_validation:.5f}', 
+              f'relative rmse: { 100* relative_rmse(y_estimated_special, y_true_special):.2f} % ',
+              f' Mean error: {np.abs(np.mean(y_estimated_special- y_true_special)):.5f}')
+    
         
         
         plt.close('all')
-        plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_true_own_val,fignum=9,title="True Cm LSE",
+        plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_true_own_val,fignum=9,
+                                           title=r"True $C_m$ (Validation set)",
                                            xlabel= r'$\alpha $',
                                            ylabel= r'$\beta$',
                                            zlabel=r"$C_m$")
         
+
+        
         
         plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_estimated_own,fignum=10,
-                                           title=f"Estimated Cm with model order {model_order} (validation set)",
+                                           title=r'Estimated $C_m$ ' +f"with model order {model_order} (validation set)",
                                            xlabel= r'$\alpha $',
                                            ylabel= r'$\beta$',
                                            zlabel=r"$C_m$")
         
         plotter.plot_3d_surface_with_point(special_validation_data.iloc[:,1],special_validation_data.iloc[:,2],y_estimated_special,fignum=11,
-                                           title=f"Estimated Cm with model order {model_order} (special validation set)",
+                                           title=r'Estimated $C_m$ ' +f"with model order {model_order} (Special validation set)",
                                            xlabel= r'$\alpha $',
                                            ylabel= r'$\beta$',
                                            zlabel=r"$C_m$")
         
+        plt.figure()
+        plt.imshow(parameter_covariance, cmap=plt.get_cmap("viridis", 100))
+        plt.colorbar()
+
+        plotter.autocorrelation_func(y_estimated_own, y_true_own_val)
+
         # plotter.plot_3d_surface_with_point(special_validation_data.iloc[:,1],special_validation_data.iloc[:,2],special_validation_data.iloc[:,0],fignum=50,
         #                                    title=f"Estimated Cm with model order {model_order} (special validation set)",
         #                                    xlabel= r'$\alpha $',
@@ -250,19 +269,60 @@ if __name__ == "__main__":
         
         if SAVINGRESULTS:
             plt.figure(9)
-            plt.savefig(os.path.join(result_path, "true_validation_set.png"))
+            plt.savefig(os.path.join(result_path, "true_validation_set.pdf"))
 
             plt.figure(10)
-            plt.savefig(os.path.join(result_path, "estimated_own_validation.png"))
+            plt.savefig(os.path.join(result_path, "estimated_own_validation.pdf"))
 
             plt.figure(11)
-            plt.savefig(os.path.join(result_path, "estimated_special_validation.png"))
+            plt.savefig(os.path.join(result_path, "estimated_special_validation.pdf"))
 
-        
+            plt.figure(12)
+            plt.savefig(os.path.join(result_path, "covariance_matrix.pdf"))
 
+            plt.figure(13)
+            plt.savefig(os.path.join(result_path, "autocorrelation.pdf"))
+
+
+    # patches to visualize the datasets
+
+    training_vspan = []
+    validation_vspan = []
+    corrupted_data = []
+
+    cleaned_data = pd.concat([train_data, validation_data])
+    for i in range(cleaned_data['section'].max()+1):#7 segments 
+        local_data = cleaned_data[cleaned_data['section'] == i]['original_idx']
+        if i in training_sections:
+            training_vspan.append((min(local_data), max(local_data)))
+        else:
+            validation_vspan.append((min(local_data), max(local_data)))
+
+        corrupted_data.extend([min(local_data), max(local_data)])
+
+    corrupted_data = corrupted_data[1:-1]
+
+    corrupted_data = [(corrupted_data[i], corrupted_data[i+1])  for i in range(0,len(corrupted_data),2)]
+    ignored_section = (0, min(corrupted_data[0][0], training_vspan[0][0],validation_vspan[0][0]))
+    ax = plotter.plot(data.loc[:,'Cm'])
+
+
+    opacity = 0.3
+    ax.axvspan(ignored_section[0],ignored_section[1], color = 'tab:red', alpha= opacity, label ='Removed data')
+
+    ax = plotter.vspans(ax,training_vspan, 'Training set', color ='tab:green', alpha = opacity)
+    ax = plotter.vspans(ax,validation_vspan, 'Validation set', color ='tab:gray', alpha = opacity)
+    ax = plotter.vspans(ax,corrupted_data,color ='tab:red', alpha = opacity, )
+    ax.plot(data.index, np.zeros(len(data.index)), color = 'r', label ='Cutoff')
+    ax.set_xticks([i * 100 for i in range(0, 110, 20)], labels=[str(i) for i in range(0, 110, 20)])
+    plotter.xlims(ax,data.index)
+    ax.set_xlabel(f"t [s]")
+    ax.set_ylabel(r'$C_m$')
+    plt.legend(loc = 'center right')
+    plt.tight_layout()
         #RMSE list is form [model order, rmse own validation set, rmse special validation set]
     rmse_list = []
-    for model_order in range(2,20):
+    for model_order in range(2,15):
         _,_, rmse_own_val, rmse_spec_val, training_error = processor.load_results("results1", model_order )
         rmse_list.append([model_order,rmse_own_val[0],rmse_spec_val[0], training_error[0]])
     
@@ -272,15 +332,18 @@ if __name__ == "__main__":
     rmse_spec_val= [result[2] for result in rmse_list]
     training_error= [result[3] for result in rmse_list]
     
-    plt.figure()
-    plt.plot(model_orders,rmse_own_val, label = 'Validation set')        
-    plt.plot(model_orders,rmse_spec_val, label = 'Special Validation set')
-    plt.plot(model_orders,training_error, label = 'Training set')
-    plt.xlabel( 'Model order')
-    plt.ylabel('RMSE')
-    plt.ylim([0,0.2])
-    plt.xticks(model_orders)
-    plt.legend()
+    fig, ax = plt.subplots(1,1)
+    ax.plot(model_orders,rmse_own_val, label = 'Validation set')        
+    ax.plot(model_orders,rmse_spec_val, label = 'Special Validation set')
+    ax.plot(model_orders,training_error, label = 'Training set')
+    ax.set_xlabel( 'Model order')
+    ax.set_ylabel('RMSE')
+    plt.ylim([0,0.03])
+    ax = plotter.xlims(ax, model_orders)
+    ax.set_xticks(model_orders)
+    plotter.add_grid(ax)
+    plt.legend(loc = 'upper center')
+    
     
     
     #print(rmse_list)

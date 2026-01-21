@@ -1,7 +1,8 @@
 from matplotlib import pyplot as plt
 import numpy as np
+from scipy.signal import correlate, correlation_lags
 from matplotlib.collections import LineCollection
-
+from typing import List, Tuple, Optional
 
 class Plotter:
     
@@ -71,10 +72,13 @@ class Plotter:
         ax.minorticks_on()
         ax.grid(which='minor', linestyle=':', linewidth=0.5, color='gray', alpha=0.7)
         ax.grid(which='major', linestyle='-', linewidth=1, color='black', alpha=0.9)
+        return ax
     
     def xlims(self, ax, indices, correction_factor=1):    
         xlims = (min(indices) * correction_factor, max(indices) * correction_factor)
         ax.set_xlim(xlims)
+
+        return ax
     
     def plot_raw_data(self, data):
 
@@ -219,6 +223,28 @@ class Plotter:
 
         return axs
 
+
+    def autocorrelation_func(self, estimation:np.ndarray, true:np.ndarray, conf_bounds: bool = True, **kwargs):
+
+        error = estimation - true
+        corr = correlate(error,error,method = 'fft')
+        corr_lags = correlation_lags(len(error),len(error))
+        
+        conf_bounds_95 =  1.96 / np.sqrt(len(error))
+        fig, ax = plt.subplots(1,1)
+        ax.plot(corr_lags,corr, color ='b', **kwargs)
+
+        if conf_bounds:
+            ax.plot(corr_lags,conf_bounds_95 * np.ones(len(corr_lags) ),'r--',label =r'95% confidence bounds')
+            ax.plot(corr_lags,-conf_bounds_95 * np.ones(len(corr_lags)),'r--')
+            plt.legend()
+
+        ax.set_xlabel(f"Number of lags")
+        ax.set_ylabel("Auto correlation")
+        ax = self.add_grid(ax)
+        ax = self.xlims(ax, corr_lags)
+        return ax
+
     def plot_single_simplex(self,alpha, beta, vertices):
         
         n_vertices, ndim = np.shape(vertices)
@@ -309,7 +335,7 @@ class Plotter:
 
         
     def plot_3d_surface_with_point(self,x, y, z, highlight_xy= None, xlabel= 'x', ylabel='y', zlabel=None,
-                               title=None, xlims=None, ylims=None, zlims=None, grid=False, fignum=0, cmap = 'viridis'):
+                               title=None, xlims=None, ylims=None, zlims=None, grid=True, fignum=0, cmap = 'viridis'):
         
         """
         Plots a 3D surface from scattered (x, y, z) data and highlights a point.
@@ -319,7 +345,7 @@ class Plotter:
         - highlight_xy: tuple (x0, y0) to highlight on the surface.
         - xlabel, ylabel, zlabel, title: optional axis labels and plot title.
         - xlims, ylims, zlims: optional axis limits.
-        - grid: boolean, whether to show grid (default False).
+        - grid: boolean, whether to show grid (default False).s
         - fignum: figure number (default 0).
 
         Returns:
@@ -354,7 +380,7 @@ class Plotter:
         if ylims: ax.set_ylim(ylims)
         if zlims: ax.set_zlim(zlims)
 
-        if grid: ax.grid(True)
+        if grid: ax = self.add_grid(ax)
 
         #ax.legend()
         return ax
@@ -412,5 +438,18 @@ class Plotter:
         
         return ax
 
+
+    def vspans(
+        self,
+        ax: plt.Axes,
+        segments: List[Tuple[float, float]],
+        label: Optional[str] = None,
+        **kwargs
+    ) -> plt.Axes:
+        for i, (x0, x1) in enumerate(segments):
+            ax.axvspan(x0, x1, label=label, **kwargs)
+            label = None  # only label the first span
+
+        return ax
 
     

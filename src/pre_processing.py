@@ -55,7 +55,7 @@ class DataProccesser:
         # section_list.append(section)
         
         data['section'] =  section_list
-        
+        data['original_idx'] = data.index
         return data
             
             
