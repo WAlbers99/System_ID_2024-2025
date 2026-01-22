@@ -112,7 +112,7 @@ def run_IEKF(data, input_columns, measurement_columns, system, x0, P_0_0):
     
     return filtered_data
     
-
+def visualize_dataset
 
 def rmse(x:np.ndarray,y:np.ndarray):
         assert x.shape == y.shape
@@ -144,8 +144,9 @@ if __name__ == "__main__":
     #LSE estimator parameters 
     model_orders = range(1,20) #polynomial model order. 
     ignore_time= 6 #ignore some time at start cuz IEKF hasn't converged
-    training_percentage = 0.5 # minimum percentage to check 
-    training_sections = [0,2,3,6]
+    training_percentage = 0.6 # minimum percentage to check 
+    training_sections = [4,6]
+
 
     
     
@@ -187,37 +188,51 @@ if __name__ == "__main__":
                                                         training_segments= training_sections
                                                         )
 
+    fig,ax = plt.subplots(1,1)
+    plotter.plot_domain(train_data['alpha (rad)'], train_data['beta (rad)'], ax, xlabel=r'$\alpha$ [rad]',ylabel= r'$\beta$ [rad]', title='Training set Domain')
+    plt.savefig('results1/training_set_domain.pdf')
+    fig,ax = plt.subplots(1,1)
+    plotter.plot_domain(validation_data['alpha (rad)'], validation_data['beta (rad)'], ax, xlabel=r'$\alpha$ [rad]',ylabel= r'$\beta$ [rad]', title='Validation set Domain')
+    plt.savefig('results1/validation_set_domain.pdf')
 
     #Least square estimation
     for model_order in model_orders:
         if not RUNLSE:
             break
+
+        # Train the OLS estimator and calculate the 
         print(f"\n\nModel order: {model_order}")
-        estimator = LSE( state_data = train_data.iloc[:,1:3].to_numpy(),
-                         measurement_data= train_data.iloc[:,0].to_numpy(),model_order= model_order)
+        estimator = LSE( state_data = train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),
+                         measurement_data= train_data.loc[:,"Cm"].to_numpy(),
+                         model_order= model_order)
         theta, parameter_covariance = estimator.train(P=polynomial_for_LSE)
+
+
+        # training error
         training_error = estimator.calculate_training_error()
         rmse_training = np.sqrt(np.mean(training_error**2))
+        segment_masks = train_data.loc[:,'section']
         relative_uncertainty = np.sqrt(np.diag(parameter_covariance))/theta
-        
+
         print(f'----------\n Training set')
         print(f'RMSE: { rmse_training:.4f}',
-               f'theta_uncertainty: { 1 / (theta @ la.inv(parameter_covariance) @ theta)} ',
+              f'theta_uncertainty: { 1 / (theta @ la.inv(parameter_covariance) @ theta)} ',
                f'\nmax rel uncertainty: {np.max(relative_uncertainty):.5f}',
               f'avg rel uncertainty: {np.mean(np.abs(relative_uncertainty)):.5f}')
         
 
+        # validation set
         y_estimated_own = estimator.predict(x=validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
         y_true_own_val = validation_data.loc[:,"Cm"].to_numpy()
         prediction_error_validation = rmse(y_estimated_own, y_true_own_val)
+        
         print(f'----------\n Own Validation set')
         print(f'RMSE: {prediction_error_validation:.5f}', 
               f' relative rmse:{ 100* relative_rmse(y_estimated_own, y_true_own_val):.2f} % 0',
-              f' Mean error: {np.abs(np.mean(y_estimated_own- y_true_own_val)):.5f}',
-             )
+              f' Mean error: {np.abs(np.mean(y_estimated_own- y_true_own_val)):.5f}')
         
         
-        
+        # special validation set error
         special_validation_data = loader.load_validation_data()
         y_estimated_special = estimator.predict(x=special_validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
         y_true_special = special_validation_data.loc[:,"Cm"].to_numpy()
@@ -228,71 +243,66 @@ if __name__ == "__main__":
               f' Mean error: {np.abs(np.mean(y_estimated_special- y_true_special)):.5f}')
     
         
-        
+        # Plot the 3d surfaces
         plt.close('all')
         plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_true_own_val,fignum=9,
                                            title=r"True $C_m$ (Validation set)",
-                                           xlabel= r'$\alpha $',
-                                           ylabel= r'$\beta$',
+                                           xlabel= r'$\alpha $ [rad]',
+                                           ylabel= r'$\beta$ [rad]',
                                            zlabel=r"$C_m$")
-        
-        
-
-        
         
         plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_estimated_own,fignum=10,
                                            title=r'Estimated $C_m$ ' +f"with model order {model_order} (validation set)",
-                                           xlabel= r'$\alpha $',
-                                           ylabel= r'$\beta$',
+                                           xlabel= r'$\alpha $ [rad]',
+                                           ylabel= r'$\beta$ [rad]',
                                            zlabel=r"$C_m$")
         
         plotter.plot_3d_surface_with_point(special_validation_data.iloc[:,1],special_validation_data.iloc[:,2],y_estimated_special,fignum=11,
                                            title=r'Estimated $C_m$ ' +f"with model order {model_order} (Special validation set)",
-                                           xlabel= r'$\alpha $',
-                                           ylabel= r'$\beta$',
+                                           xlabel= r'$\alpha$ [rad]',
+                                           ylabel= r'$\beta$ [rad]',
                                            zlabel=r"$C_m$")
         
+        #store results
+        if SAVINGRESULTS:
+
+            result_path = processor.get_storage_location(model_order)
+            processor.store_parameters(theta, parameter_covariance, model_order)
+            processor.store_RMSE(rmse_training,np.mean(train_data.iloc[:,0].to_numpy()),model_order,'training_data')
+            processor.store_RMSE(prediction_error_validation,np.mean(y_true_own_val), model_order, "own_validation")
+            processor.store_RMSE(prediction_error_special_validation,np.mean(y_true_special), model_order, "special_validation")
+
+
+            plt.figure(9)
+            plt.savefig(os.path.join(result_path, f"true_validation_set_order_{model_order}.pdf"))
+
+            plt.figure(10)
+            plt.savefig(os.path.join(result_path, f"estimated_own_validation_order_{model_order}.pdf"))
+
+            plt.figure(11)
+            plt.savefig(os.path.join(result_path, f"estimated_special_validation_order_{model_order}.pdf"))
+
+            plt.figure(12)
+            plt.savefig(os.path.join(result_path, f"covariance_matrix_order_{model_order}.pdf"))
+
+            plt.figure(13)
+            plt.savefig(os.path.join(result_path, f"autocorrelation_order_{model_order}.pdf"))
+
+
+        # Make covariance matrix plot
         plt.figure()
         plt.imshow(parameter_covariance, cmap=plt.get_cmap("viridis", 100))
         plt.colorbar()
 
-        plotter.autocorrelation_func(y_estimated_own, y_true_own_val)
+        plotter.autocorrelation_func(y_estimated_own -y_true_own_val , validation_data['section'].to_numpy() )
 
-        # plotter.plot_3d_surface_with_point(special_validation_data.iloc[:,1],special_validation_data.iloc[:,2],special_validation_data.iloc[:,0],fignum=50,
-        #                                    title=f"Estimated Cm with model order {model_order} (special validation set)",
-        #                                    xlabel= r'$\alpha $',
-        #                                    ylabel= r'$\beta$',
-        #                                    zlabel=r"$C_m$")
+        
+       
         
         
-        #store results
-        result_path = processor.get_storage_location(model_order)
-        processor.store_parameters(theta, parameter_covariance, model_order)
-        processor.store_RMSE(rmse_training,np.mean(train_data.iloc[:,0].to_numpy()),model_order,'training_data')
-        processor.store_RMSE(prediction_error_validation,np.mean(y_true_own_val), model_order, "own_validation")
-        processor.store_RMSE(prediction_error_special_validation,np.mean(y_true_special), model_order, "special_validation")
-        
-        # plt.show
-        
-        if SAVINGRESULTS:
-            plt.figure(9)
-            plt.savefig(os.path.join(result_path, "true_validation_set.pdf"))
-
-            plt.figure(10)
-            plt.savefig(os.path.join(result_path, "estimated_own_validation.pdf"))
-
-            plt.figure(11)
-            plt.savefig(os.path.join(result_path, "estimated_special_validation.pdf"))
-
-            plt.figure(12)
-            plt.savefig(os.path.join(result_path, "covariance_matrix.pdf"))
-
-            plt.figure(13)
-            plt.savefig(os.path.join(result_path, "autocorrelation.pdf"))
 
 
     # patches to visualize the datasets
-
     training_vspan = []
     validation_vspan = []
     corrupted_data = []
@@ -316,7 +326,6 @@ if __name__ == "__main__":
 
     opacity = 0.3
     ax.axvspan(ignored_section[0],ignored_section[1], color = 'tab:red', alpha= opacity, label ='Removed data')
-
     ax = plotter.vspans(ax,training_vspan, 'Training set', color ='tab:green', alpha = opacity)
     ax = plotter.vspans(ax,validation_vspan, 'Validation set', color ='tab:gray', alpha = opacity)
     ax = plotter.vspans(ax,corrupted_data,color ='tab:red', alpha = opacity, )
@@ -327,7 +336,9 @@ if __name__ == "__main__":
     ax.set_ylabel(r'$C_m$')
     plt.legend(loc = 'center right')
     plt.tight_layout()
-        #RMSE list is form [model order, rmse own validation set, rmse special validation set]
+
+
+    # make model order vs rmse plot
     rmse_list = []
     for model_order in range(2,15):
         _,_, rmse_own_val, rmse_spec_val, training_error = processor.load_results("results1", model_order )
@@ -349,8 +360,9 @@ if __name__ == "__main__":
     ax = plotter.xlims(ax, model_orders)
     ax.set_xticks(model_orders)
     plotter.add_grid(ax)
-    plt.legend(loc = 'upper center')
-    
+    plt.legend()
+    plt.tight_layout()
+
     
     
     #print(rmse_list)

@@ -3,7 +3,7 @@ import numpy as np
 from scipy.signal import correlate, correlation_lags
 from matplotlib.collections import LineCollection
 from typing import List, Tuple, Optional
-
+from matplotlib.axes import Axes
 class Plotter:
     
     def __init__(self):
@@ -74,6 +74,20 @@ class Plotter:
         ax.grid(which='major', linestyle='-', linewidth=1, color='black', alpha=0.9)
         return ax
     
+    def plot_domain(self, x, y, ax:Axes , xlabel:str = None, ylabel:str = None, title:str = None, section = None):
+        ax.scatter(x, y, color ='b')
+        self.add_grid(ax)
+        self.xlims(ax,x)
+        ax.set_ylim(min(y), max(y))
+        
+        if xlabel: ax.set_xlabel(xlabel)
+        if ylabel: ax.set_ylabel(ylabel)
+        if title:  ax.set_title(title)
+        
+        return
+
+
+
     def xlims(self, ax, indices, correction_factor=1):    
         xlims = (min(indices) * correction_factor, max(indices) * correction_factor)
         ax.set_xlim(xlims)
@@ -224,26 +238,122 @@ class Plotter:
         return axs
 
 
-    def autocorrelation_func(self, estimation:np.ndarray, true:np.ndarray, conf_bounds: bool = True, **kwargs):
+    def autocorrelation_func2(self, error: np.ndarray , conf_bounds: bool = True, **kwargs):
 
-        error = estimation - true
-        corr = correlate(error,error,method = 'fft')
-        corr_lags = correlation_lags(len(error),len(error))
+        # error = estimation - true
+        zeromean_error = error - np.mean(error)
+
+        corr = correlate(zeromean_error,zeromean_error,method = 'fft')
+        corr = corr / np.max(corr)
+        corr_lags = correlation_lags(len(error),len(error)) 
         
         conf_bounds_95 =  1.96 / np.sqrt(len(error))
         fig, ax = plt.subplots(1,1)
-        ax.plot(corr_lags,corr, color ='b', **kwargs)
+        ax.plot(corr_lags,corr, color ='k', **kwargs)
 
         if conf_bounds:
             ax.plot(corr_lags,conf_bounds_95 * np.ones(len(corr_lags) ),'r--',label =r'95% confidence bounds')
             ax.plot(corr_lags,-conf_bounds_95 * np.ones(len(corr_lags)),'r--')
             plt.legend()
 
-        ax.set_xlabel(f"Number of lags")
+        ax.set_xlabel(f"Lag")
         ax.set_ylabel("Auto correlation")
         ax = self.add_grid(ax)
         ax = self.xlims(ax, corr_lags)
         return ax
+    
+    def autocorrelation_func(self, error: np.ndarray, masks: np.ndarray = False, conf_bounds: bool = True, **kwargs):
+    
+
+        # error = estimation - true
+        error = np.asarray(error, dtype=float).ravel()
+        N = len(error)
+
+        # --- segment ids (integer labels, same length as error) ---
+        if masks is False or masks is None:
+            seg_ids = np.zeros(N, dtype=int)
+        else:
+            seg_ids = np.asarray(masks)
+            if seg_ids.shape[0] != N:
+                raise ValueError("masks must have the same length as error.")
+            if seg_ids.dtype == bool:
+                raise ValueError("masks must be integer segment-ids (not boolean).")
+
+        # preserve first-seen order (stable)
+        unique_ids = []
+        for s in seg_ids.tolist():
+            if s not in unique_ids:
+                unique_ids.append(s)
+
+        # collect segments and lengths
+        segments = []
+        for s in unique_ids:
+            seg = error[seg_ids == s]
+            if len(seg) >= 2:
+                segments.append((s, seg))
+        if not segments:
+            raise ValueError("No segments with length >= 2 to compute autocorrelation.")
+
+        # common lag grid based on the LONGEST segment (so shorter ones will be NaN-padded)
+        max_len = max(len(seg) for _, seg in segments)
+        corr_lags = correlation_lags(max_len, max_len)  # symmetric lags
+
+        # matrix for NaN-mean: shape (n_segments, n_lags)
+        corr_mat = np.full((len(segments), len(corr_lags)), np.nan, dtype=float)
+
+        fig, ax = plt.subplots(1, 1)
+
+
+        min_lags = 1000
+
+        # --- per-segment ACFs (normalized) ---
+        for i, (sid, seg) in enumerate(segments):
+            seg = np.asarray(seg, dtype=float)
+            zeromean_seg = seg - np.mean(seg)
+
+            corr = correlate(zeromean_seg, zeromean_seg, method="fft")
+            # normalize like "coeff" for autocorr: lag0 becomes 1
+            seg_lags = correlation_lags(len(seg), len(seg))
+            min_lags = min(min_lags, len(seg_lags))
+            # find lag=0 index robustly (don't assume center in case SciPy changes)
+            zero_idx = np.where(seg_lags == 0)[0]
+            if zero_idx.size == 0:
+                raise ValueError("No zero lag found")
+            c0 = corr[zero_idx[0]]
+            if c0 == 0 or not np.isfinite(c0):
+                raise ValueError(f" zero correlation zero lag or infinity corre")
+            corr = corr / c0
+
+            # put into the big lag grid
+            # seg_lags spans [-(L-1), ..., (L-1)], max grid spans [-(M-1), ..., (M-1)]
+            # index mapping: lag -> lag + (M-1)
+            big_idx = seg_lags + (max_len - 1)
+            corr_mat[i, big_idx] = corr
+
+            # plot individual ACF
+            ax.plot(seg_lags, corr, alpha=0.35, label =f'Segment {sid}', **kwargs)
+
+            # --- per-segment 95% bounds ---
+
+
+        # --- NaN-mean across segments on the common lag grid ---
+        mean_corr = np.nanmean(corr_mat, axis=0)
+        ax.plot(corr_lags, mean_corr, color="k", linewidth=2.0, label="Mean")
+
+        if conf_bounds:
+            cb = 1.96 / np.sqrt(N)
+            ax.plot(seg_lags, cb * np.ones_like(seg_lags), "r--", label =r'95% confidence bounds')
+            ax.plot(seg_lags, -cb * np.ones_like(seg_lags), "r--")
+        
+
+        ax.set_xlabel("Lag")
+        ax.set_ylabel("Auto correlation")
+        ax = self.add_grid(ax)
+        ax = self.xlims(ax, [-min_lags, min_lags])
+        ax.legend()
+
+        return ax
+
 
     def plot_single_simplex(self,alpha, beta, vertices):
         

@@ -26,9 +26,9 @@ class DataProccesser:
         n_training_set = training_set.shape[0]
         n_validation_set = validation_set.shape[0]
         n_datapoints =  n_training_set + n_validation_set
-        
+        print(n_training_set / n_datapoints)
         # training set should be at max 50 % of the data
-        assert(n_training_set / n_datapoints <training_percentage , f"t")
+        assert(n_training_set / n_datapoints <training_percentage)
         
         return  training_set, validation_set
         
@@ -57,12 +57,7 @@ class DataProccesser:
         data['section'] =  section_list
         data['original_idx'] = data.index
         return data
-            
-            
-            
-        
-        
-        pass
+
            
     def clean_data_crude(self,data: pd.DataFrame):
         return data[data['Cm'] < 0]
@@ -110,13 +105,13 @@ class DataProccesser:
         
         return train_data, val_data
     
-    def split_by_segments(self, data: pd.DataFrame, test_segments: list):
+    def split_by_segments(self, data: pd.DataFrame, train_segments: list):
         """
         Splits the data into training and test sets based on segment indices.
         
         Parameters:
         data (pd.DataFrame): The cleaned data with a 'section' column.
-        test_segments (list): List of segment indices to use for the test set.
+        train_segments (list): List of segment indices to use for the test set.
         
         Returns:
         tuple: (train_data, test_data) where train_data excludes the test segments and test_data includes only the test segments.
@@ -126,8 +121,8 @@ class DataProccesser:
             raise ValueError("Data must have a 'section' column. Run break_dataset_on_glitches first.")
         
         # Split data based on segments
-        test_data = data[data['section'].isin(test_segments)]
-        train_data = data[~data['section'].isin(test_segments)]
+        test_data =  data[~data['section'].isin(train_segments)]
+        train_data = data[data['section'].isin(train_segments)]
         
         return train_data, test_data
     
