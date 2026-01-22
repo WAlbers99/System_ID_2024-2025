@@ -2,6 +2,7 @@ from src import Loader , DataProccesser, IEKF, NLSystem, Plotter, LSE
 import matplotlib.pyplot as plt
 import pandas as pd
 import numpy as np 
+from numpy import linalg as la
 import time
 import os
 
@@ -197,18 +198,23 @@ if __name__ == "__main__":
         theta, parameter_covariance = estimator.train(P=polynomial_for_LSE)
         training_error = estimator.calculate_training_error()
         rmse_training = np.sqrt(np.mean(training_error**2))
+        relative_uncertainty = np.sqrt(np.diag(parameter_covariance))/theta
         
         print(f'----------\n Training set')
-        print(f'RMSE: { rmse_training:.4f}')
+        print(f'RMSE: { rmse_training:.4f}',
+               f'theta_uncertainty: { 1 / (theta @ la.inv(parameter_covariance) @ theta)} ',
+               f'\nmax rel uncertainty: {np.max(relative_uncertainty):.5f}',
+              f'avg rel uncertainty: {np.mean(np.abs(relative_uncertainty)):.5f}')
         
+
         y_estimated_own = estimator.predict(x=validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
         y_true_own_val = validation_data.loc[:,"Cm"].to_numpy()
         prediction_error_validation = rmse(y_estimated_own, y_true_own_val)
-        
         print(f'----------\n Own Validation set')
         print(f'RMSE: {prediction_error_validation:.5f}', 
               f' relative rmse:{ 100* relative_rmse(y_estimated_own, y_true_own_val):.2f} % 0',
-              f' Mean error: {np.abs(np.mean(y_estimated_own- y_true_own_val)):.5f}')
+              f' Mean error: {np.abs(np.mean(y_estimated_own- y_true_own_val)):.5f}',
+             )
         
         
         
@@ -229,6 +235,7 @@ if __name__ == "__main__":
                                            xlabel= r'$\alpha $',
                                            ylabel= r'$\beta$',
                                            zlabel=r"$C_m$")
+        
         
 
         
