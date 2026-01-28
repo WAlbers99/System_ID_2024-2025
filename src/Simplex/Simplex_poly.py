@@ -23,7 +23,7 @@ class EstimatorPoly:
         self.param_coefficients = SimplexPoly.LSE_parameters(x,y,vertices, polynomial_degree)
         
         self.multi_indices = SimplexPoly.generate_multi_indices(n_dim_simplex+1, polynomial_degree)
-        self.basis_coefficients = SimplexPoly.basis_function_coefficients( self.multi_indices)
+        self.multinomial_coefficients = SimplexPoly.multinomial_coefficients( self.multi_indices)
         
         #fill At matrix using slide 39 
         At_inv = np.ones((n_vertices,n_vertices))
@@ -40,33 +40,40 @@ class EstimatorPoly:
             result: (np.ndarray) results in array of length N_points
         """
         
-        # seperate function for the case that only one datatpoint is passed
+        # seperate function for the case that only one datatpoint is passed or that
         if len(datapoint.shape) == 1:
-            augmented_points = np.ones(len(datapoint) + 1)
-            augmented_points[1:] = datapoint
-            B_m = self.At @ augmented_points
-            
-            if np.any(B_m < -1e-12): return np.NaN
-            return self.param_coefficients @ (self.basis_coefficients * SimplexPoly.get_basis_function(B_m,self.multi_indices) )
+            return self._single_point_estimator(datapoint)
         
-        
+        return self._multiple_datapoint_estimator(datapoints= datapoint)
             
+        
+
+    def _single_point_estimator(self,datapoint):
+        augmented_points = np.ones(len(datapoint) + 1)
+        augmented_points[1:] = datapoint
+        B_m = self.At @ augmented_points
+        
+        if np.any(B_m < -1e-12): return np.NaN
+        return self.param_coefficients @ (self.multinomial_coefficients * SimplexPoly.get_basis_function(B_m,self.multi_indices) )
+    
+    def _multiple_datapoint_estimator(self,datapoints):
         #get indixes with simplex and run over each one
-        N_points, _ =datapoint.shape 
+        N_points, _ =datapoints.shape 
         result = np.full(N_points, np.nan)
         
-        good_indices_lists = SimplexPoly.get_datapoints_index_in_simplex(datapoint,self.vertices)
-        B_m = SimplexPoly.barycentric_coordinates(datapoint,self.vertices)
+        # Get the datapoints that are in the simplex and the barycentric coordinates
+        good_indices_lists = SimplexPoly.get_datapoints_index_in_simplex(datapoints,self.vertices)
+        B_m = SimplexPoly.barycentric_coordinates(datapoints,self.vertices)
     
+        # Loop over all datapoints within simplex
         for idx in good_indices_lists:
-            
-            result[idx] = self.param_coefficients @ (self.basis_coefficients * SimplexPoly.get_basis_function(B_m[:,idx],self.multi_indices))
+            result[idx] = self.param_coefficients @ (self.multinomial_coefficients * SimplexPoly.get_basis_function(B_m[:,idx],self.multi_indices))
             
         return result
-
+        
 
 class SimplexPoly:
-    
+    """This class is wrapper class with utility function for the simplex polynomial"""
     def bary_to_cartesian(bary_data:np.ndarray,vertices:np.ndarray):
         """
         get cartesian coordinates wrt to the simplex specified by vertices for the data
@@ -149,9 +156,9 @@ class SimplexPoly:
 
      return np.array(sorted_tuples)
     
-    def basis_function_coefficients(multi_indices:np.ndarray):
+    def multinomial_coefficients(multi_indices:np.ndarray):
         d = np.sum(multi_indices,1)[0]
-        return factorial(d) /np.prod(factorial(multi_indices),1)
+        return factorial(d) /np.prod(factorial(multi_indices),axis = 1)
     
     def get_basis_function(B_m_single, multi_indices):
         return np.prod(B_m_single ** multi_indices,1)
@@ -209,7 +216,7 @@ class SimplexPoly:
         B_matrix = np.zeros((n_data,width_matrix))
         
         #get coefficient for each multi index in a list in descending order
-        coeffs = SimplexPoly.basis_function_coefficients(multi_indices)
+        coeffs = SimplexPoly.multinomial_coefficients(multi_indices)
         
         #fill the B_matrix with the coefficients
         for i in range(n_data):
@@ -226,7 +233,7 @@ class SimplexPoly:
         y_prediction = estimator(x)
         error = y_prediction - y
         
-        variance = np.sqrt(np.mean(error **2)) / (n-k)
+        variance = np.mean(error **2) / (n-k)
         
         return variance * np.linalg.inv(B.T @ B)
         
@@ -240,7 +247,7 @@ class SimplexPoly:
     def LSE_covariance():
         raise NotImplementedError
     
-    def make_estimation_func(x: np.ndarray, y: np.ndarray, vertices: np.ndarray, order: int):
+    def make_estimation_func(x: np.ndarray, y: np.ndarray, vertices: np.ndarray, order: int) -> EstimatorPoly:
         return EstimatorPoly(x,y,vertices,order)
        
     
