@@ -238,29 +238,30 @@ class Plotter:
         return axs
 
 
-    def autocorrelation_func2(self, error: np.ndarray , conf_bounds: bool = True, **kwargs):
 
-        # error = estimation - true
-        zeromean_error = error - np.mean(error)
+    # def autocorrelation_func2(self, error: np.ndarray , conf_bounds: bool = True, **kwargs):
 
-        corr = correlate(zeromean_error,zeromean_error,method = 'fft')
-        corr = corr / np.max(corr)
-        corr_lags = correlation_lags(len(error),len(error)) 
+    #     # error = estimation - true
+    #     zeromean_error = error - np.mean(error)
+
+    #     corr = correlate(zeromean_error,zeromean_error,method = 'fft')
+    #     corr = corr / np.max(corr)
+    #     corr_lags = correlation_lags(len(error),len(error)) 
         
-        conf_bounds_95 =  1.96 / np.sqrt(len(error))
-        fig, ax = plt.subplots(1,1)
-        ax.plot(corr_lags,corr, color ='k', **kwargs)
+    #     conf_bounds_95 =  1.96 / np.sqrt(len(error))
+    #     fig, ax = plt.subplots(1,1)
+    #     ax.plot(corr_lags,corr, color ='k', **kwargs)
 
-        if conf_bounds:
-            ax.plot(corr_lags,conf_bounds_95 * np.ones(len(corr_lags) ),'r--',label =r'95% confidence bounds')
-            ax.plot(corr_lags,-conf_bounds_95 * np.ones(len(corr_lags)),'r--')
-            plt.legend()
+    #     if conf_bounds:
+    #         ax.plot(corr_lags,conf_bounds_95 * np.ones(len(corr_lags) ),'r--',label =r'95% confidence bounds')
+    #         ax.plot(corr_lags,-conf_bounds_95 * np.ones(len(corr_lags)),'r--')
+    #         plt.legend()
 
-        ax.set_xlabel(f"Lag")
-        ax.set_ylabel("Auto correlation")
-        ax = self.add_grid(ax)
-        ax = self.xlims(ax, corr_lags)
-        return ax
+    #     ax.set_xlabel(f"Lag")
+    #     ax.set_ylabel("Auto correlation")
+    #     ax = self.add_grid(ax)
+    #     ax = self.xlims(ax, corr_lags)
+    #     return ax
     
     def autocorrelation_func(self, error: np.ndarray, masks: np.ndarray = False, conf_bounds: bool = True, **kwargs):
     
@@ -303,8 +304,8 @@ class Plotter:
 
         fig, ax = plt.subplots(1, 1)
 
-
-        min_lags = 1000
+        n_lags_segment = []
+        min_lags = 600
 
         # --- per-segment ACFs (normalized) ---
         for i, (sid, seg) in enumerate(segments):
@@ -315,6 +316,7 @@ class Plotter:
             # normalize like "coeff" for autocorr: lag0 becomes 1
             seg_lags = correlation_lags(len(seg), len(seg))
             min_lags = min(min_lags, len(seg_lags))
+            n_lags_segment.append(len(seg_lags))
             # find lag=0 index robustly (don't assume center in case SciPy changes)
             zero_idx = np.where(seg_lags == 0)[0]
             if zero_idx.size == 0:
@@ -341,7 +343,13 @@ class Plotter:
         ax.plot(corr_lags, mean_corr, color="k", linewidth=2.0, label="Mean")
 
         if conf_bounds:
-            cb = 1.96 / np.sqrt(N)
+            
+            n_lags_segment = np.array(n_lags_segment)
+            
+            N_effective = n_lags_segment.size**2  / np.sum( 1 / n_lags_segment)  
+            print(f'Effective samples size: {N_effective}')
+            print(f"Number of lags for each interval { n_lags_segment}")
+            cb = 1.96 / np.sqrt(N_effective)#TODO Implement correct formula
             ax.plot(seg_lags, cb * np.ones_like(seg_lags), "r--", label =r'95% confidence bounds')
             ax.plot(seg_lags, -cb * np.ones_like(seg_lags), "r--")
         
@@ -350,6 +358,8 @@ class Plotter:
         ax.set_ylabel("Auto correlation")
         ax = self.add_grid(ax)
         ax = self.xlims(ax, [-min_lags, min_lags])
+        ax = self.xlims(ax, [-min_lags, min_lags])
+
         ax.legend()
 
         return ax

@@ -1,5 +1,7 @@
 from src import Loader , DataProccesser, IEKF, NLSystem, Plotter, LSE
 import matplotlib.pyplot as plt
+from matplotlib.colors import LogNorm
+
 import pandas as pd
 import numpy as np 
 from numpy import linalg as la
@@ -112,7 +114,6 @@ def run_IEKF(data, input_columns, measurement_columns, system, x0, P_0_0):
     
     return filtered_data
     
-def visualize_dataset
 
 def rmse(x:np.ndarray,y:np.ndarray):
         assert x.shape == y.shape
@@ -142,7 +143,7 @@ if __name__ == "__main__":
     x0 = np.array([150,0,0,0]) #estimated initial state
     
     #LSE estimator parameters 
-    model_orders = range(1,20) #polynomial model order. 
+    model_orders = range(3,4) #polynomial model order. 
     ignore_time= 6 #ignore some time at start cuz IEKF hasn't converged
     training_percentage = 0.6 # minimum percentage to check 
     training_sections = [4,6]
@@ -212,7 +213,7 @@ if __name__ == "__main__":
         training_error = estimator.calculate_training_error()
         rmse_training = np.sqrt(np.mean(training_error**2))
         segment_masks = train_data.loc[:,'section']
-        relative_uncertainty = np.sqrt(np.diag(parameter_covariance))/theta
+        relative_uncertainty = np.sqrt(np.diag(np.abs(parameter_covariance)))/theta
 
         print(f'----------\n Training set')
         print(f'RMSE: { rmse_training:.4f}',
@@ -245,8 +246,8 @@ if __name__ == "__main__":
         
         # Plot the 3d surfaces
         plt.close('all')
-        plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_true_own_val,fignum=9,
-                                           title=r"True $C_m$ (Validation set)",
+        plotter.plot_3d_surface_with_point(special_validation_data.iloc[:,1],special_validation_data.iloc[:,2],y_true_special,fignum=9,
+                                           title=r"True $C_m$ (Special validation set)",
                                            xlabel= r'$\alpha $ [rad]',
                                            ylabel= r'$\beta$ [rad]',
                                            zlabel=r"$C_m$")
@@ -257,20 +258,59 @@ if __name__ == "__main__":
                                            ylabel= r'$\beta$ [rad]',
                                            zlabel=r"$C_m$")
         
+
+        
         plotter.plot_3d_surface_with_point(special_validation_data.iloc[:,1],special_validation_data.iloc[:,2],y_estimated_special,fignum=11,
                                            title=r'Estimated $C_m$ ' +f"with model order {model_order} (Special validation set)",
                                            xlabel= r'$\alpha$ [rad]',
                                            ylabel= r'$\beta$ [rad]',
                                            zlabel=r"$C_m$")
         
-        #store results
+        plotter.plot_3d_surface_with_point(special_validation_data.iloc[:,1],special_validation_data.iloc[:,2],y_estimated_special - y_true_special,fignum=12,
+                                           title=r'$C_m$ error ' +f"with model order {model_order} (Special validation set)",
+                                           xlabel= r'$\alpha$ [rad]',
+                                           ylabel= r'$\beta$ [rad]',
+                                           zlabel=r'$\epsilon$')
+        
+        plotter.plot_3d_surface_with_point(validation_data.iloc[:,1],validation_data.iloc[:,2],y_estimated_own - validation_data.iloc[:,0],fignum=13,
+                                           title=r'$C_m$ error ' +f"with model order {model_order} (validation set)",
+                                           xlabel= r'$\alpha $ [rad]',
+                                           ylabel= r'$\beta$ [rad]',
+                                           zlabel=r'$\epsilon$')        
+        
+
+        # Make covariance matrix plot
+        plt.figure()
+        plt.imshow(np.sqrt(np.abs(parameter_covariance)), cmap=plt.get_cmap("viridis", 100),vmin = 0, vmax = np.max(np.sqrt(np.abs(parameter_covariance))))
+        plt.xlabel(r'Model Coefficient $C_j$')
+        plt.ylabel(r'Model Coefficient $C_i$')
+        plt.colorbar(label = r'|$\sigma_{ij}$|')
+
+        plotter.autocorrelation_func(y_estimated_own -y_true_own_val , validation_data['section'].to_numpy() )
+        
+        
+            #store results
         if SAVINGRESULTS:
 
             result_path = processor.get_storage_location(model_order)
             processor.store_parameters(theta, parameter_covariance, model_order)
-            processor.store_RMSE(rmse_training,np.mean(train_data.iloc[:,0].to_numpy()),model_order,'training_data')
-            processor.store_RMSE(prediction_error_validation,np.mean(y_true_own_val), model_order, "own_validation")
-            processor.store_RMSE(prediction_error_special_validation,np.mean(y_true_special), model_order, "special_validation")
+            processor.store_RMSE(RMSE_error= rmse_training,
+                    mean_error= np.mean(training_error),
+                    mean_data= np.mean(train_data.iloc[:,0].to_numpy()),
+                    model_order= model_order,
+                    type = 'training_data')
+            processor.store_RMSE(RMSE_error=prediction_error_validation,
+                    mean_error= np.mean(y_estimated_own- y_true_own_val),
+                    mean_data=np.mean(y_true_own_val),
+                    model_order=model_order,
+                    type="own_validation")
+
+            processor.store_RMSE(RMSE_error=prediction_error_special_validation,
+                    mean_error= np.mean(y_estimated_special- y_true_special),
+                    mean_data=np.mean(y_true_special),
+                    model_order=model_order,
+                    type="special_validation")
+
 
 
             plt.figure(9)
@@ -281,26 +321,22 @@ if __name__ == "__main__":
 
             plt.figure(11)
             plt.savefig(os.path.join(result_path, f"estimated_special_validation_order_{model_order}.pdf"))
-
+            
             plt.figure(12)
+            plt.savefig(os.path.join(result_path, f"error_special_validation_order_{model_order}.pdf"))
+            
+            plt.figure(13)
+            plt.savefig(os.path.join(result_path, f"error_validation_order_{model_order}.pdf"))
+
+            plt.figure(14)
             plt.savefig(os.path.join(result_path, f"covariance_matrix_order_{model_order}.pdf"))
 
-            plt.figure(13)
+            plt.figure(15)
             plt.savefig(os.path.join(result_path, f"autocorrelation_order_{model_order}.pdf"))
 
 
-        # Make covariance matrix plot
-        plt.figure()
-        plt.imshow(parameter_covariance, cmap=plt.get_cmap("viridis", 100))
-        plt.colorbar()
-
-        plotter.autocorrelation_func(y_estimated_own -y_true_own_val , validation_data['section'].to_numpy() )
-
         
        
-        
-        
-
 
     # patches to visualize the datasets
     training_vspan = []
@@ -340,8 +376,17 @@ if __name__ == "__main__":
 
     # make model order vs rmse plot
     rmse_list = []
-    for model_order in range(2,15):
-        _,_, rmse_own_val, rmse_spec_val, training_error = processor.load_results("results1", model_order )
+    sigmas = []
+    for model_order in range(1,15):
+        theta, covariance, rmse_own_val, rmse_spec_val, training_error = processor.load_results("results1", model_order )
+        variances = np.abs(np.sqrt(np.abs(np.diag(covariance)))/theta.to_numpy().T)
+        
+        if model_order ==3:
+            # print(covariance)
+            print(np.sqrt(np.abs(np.diag(covariance))))
+            print(variances *100)
+        
+        sigmas.append([np.mean(variances), np.max(variances)])
         rmse_list.append([model_order,rmse_own_val[0],rmse_spec_val[0], training_error[0]])
     
     
@@ -362,7 +407,28 @@ if __name__ == "__main__":
     plotter.add_grid(ax)
     plt.legend()
     plt.tight_layout()
+    
 
+    # Relative Uncertainty plotting 
+    max_rel_uncertainty = [sigma[1] for sigma in sigmas]
+    max_rel_uncertainty = [sigma[1] for sigma in sigmas]
+
+    fig, ax = plt.subplots(1,1)
+    ax.plot(model_orders,[sigma[1] for sigma in sigmas], label = 'Max relative uncertainty')  
+    ax.plot(model_orders,[sigma[0] for sigma in sigmas], label = 'Mean relative uncertainty')        
+    ax.set_xlabel( 'Model order')
+    ax.set_ylabel('Relative uncertainty')
+    plt.ylim([0,2])
+    ax.set_xticks(model_orders)
+    ax.set_xlim([1,8])
+    plotter.add_grid(ax)
+    plt.legend()
+    plt.tight_layout()
+
+
+    
+    
+    
     
     
     #print(rmse_list)

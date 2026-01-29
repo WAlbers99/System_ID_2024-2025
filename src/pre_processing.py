@@ -170,12 +170,12 @@ class DataProccesser:
         return directory_path
 
     
-    def store_RMSE(self,RMSE_error: float, mean_data: float, model_order: int, type:str ):
+    def store_RMSE(self,RMSE_error: float, mean_error:float, mean_data: float, model_order: int, type:str ):
         
         directory_path = self.get_storage_location(model_order)
       
         np.savetxt(os.path.join(directory_path,type + ".csv"),
-        np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100),mean_data]),delimiter=",")
+        np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100),mean_data, mean_error]),delimiter=",")
         
     def store_RMSE_spline(self,RMSE_error: float, mean_data: float, model_order: int, continuity_order:int, type:str ):
         
@@ -187,8 +187,8 @@ class DataProccesser:
     def load_results(self, path: str, model_order: int):
         
         directory_path = os.path.join(path, f'modelorder_{model_order}')
-        theta = pd.read_csv(os.path.join(directory_path,'theta.csv'))
-        covariance = pd.read_csv(os.path.join(directory_path,'covariance.csv'))
+        theta = pd.read_csv(os.path.join(directory_path,'theta.csv'),header= None)
+        covariance = pd.read_csv(os.path.join(directory_path,'covariance.csv'),header= None)
         own_validation = np.loadtxt(os.path.join(directory_path,'own_validation.csv'),delimiter=",")
         special_validation = np.loadtxt(os.path.join(directory_path,'special_validation.csv'),delimiter=",")
         training_error = np.loadtxt(os.path.join(directory_path,'training_data.csv'),delimiter=",")
