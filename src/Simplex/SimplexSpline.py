@@ -27,7 +27,7 @@ class Estimator:
         
         #get coefficient vector and the multi_index coefficiets
         self.coefficients = coefficients
-        self.polynomial_coefficients = SimplexPoly.basis_function_coefficients(self.multi_indices)
+        self.polynomial_coefficients = SimplexPoly.multinomial_coefficients(self.multi_indices)
         
         #vertices and simplices
         self.vertices = vertices
@@ -363,7 +363,7 @@ class SimplexSpline:
             LH_indices = SimplexSpline.find_index_for_indices(kappas,LH_kappas)
             
             #calculated the barry coefficients which can be used to multiply with the basis functions
-            bary_coeff = SimplexPoly.basis_function_coefficients(gammas)
+            bary_coeff = SimplexPoly.multinomial_coefficients(gammas)
 
            # print(LH_kappas)
             for i,left_kappa in enumerate(LH_kappas):

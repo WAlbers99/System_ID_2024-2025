@@ -377,7 +377,7 @@ class Plotter:
         plt.grid()
         plt.show()
     
-    def plot_simplices(self,vertices, simplices, ax=None, annotate=True, show_vertices=True, fignum = None):
+    def plot_simplices(self,vertices, simplices, ax=None, annotate=True, show_vertices=True, fignum = None, vertices_color = None):
         """
         Plot a mesh of simplices and annotate with simplex and vertex indices.
     
@@ -413,9 +413,10 @@ class Plotter:
         if show_vertices:
             for i, v in enumerate(vertices):
                 ax.text(v[0], v[1], str(i), color='blue', fontsize=8,
-                        ha='center', va='center', bbox=dict(facecolor='white', edgecolor='none', alpha=0.6, boxstyle='circle'))
+                        ha='center', va='center', bbox=dict(facecolor='white', edgecolor=vertices_color, alpha=0., boxstyle='circle'))
     
         ax.autoscale()
+        self.add_grid(ax)
         #ax.set_aspect('equal')
         #ax.set_title('Simplicial Mesh with Indices')
         return ax
