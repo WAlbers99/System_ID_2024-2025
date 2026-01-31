@@ -106,6 +106,9 @@ class LSE:
         residual_variance = (error.T @ error )/ (self.N - self.k)
         
         self.P = np.linalg.inv(self.A.T @ self.A) * residual_variance
+        
+        # the diagonal terms must be positive 
+        assert(np.all(np.diag(self.P) > 0))
     
     def predict(self,x: np.ndarray) -> np.ndarray:
         """Predict 

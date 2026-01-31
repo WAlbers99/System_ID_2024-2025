@@ -2,8 +2,9 @@ import numpy as np
 from scipy.spatial import tsearch, Delaunay
 from scipy.special import factorial, comb
 from itertools import product
+from typing import Tuple
 
-class EstimatorPoly:
+class SimplexPolyEstimator:
     """This is a fancy way of making a function in python
         The init makes sure that all the meta data is stored correctly
         __call__ makes it behave like a function
@@ -19,20 +20,26 @@ class EstimatorPoly:
             polynomial_degree (int): 
         """
         
-        n_vertices, n_dim_simplex = vertices.shape
-        self.param_coefficients = SimplexPoly.LSE_parameters(x,y,vertices, polynomial_degree)
+        _, n_dim_simplex = vertices.shape
         
-        self.multi_indices = SimplexPoly.generate_multi_indices(n_dim_simplex+1, polynomial_degree)
-        self.multinomial_coefficients = SimplexPoly.multinomial_coefficients( self.multi_indices)
+        # Perform OLS estimation and store the parameters  
+        self.B_coefficients: np.ndarray= SimplexPoly.OLS_estimation(cartesian_input = x,
+                                                             y = y,
+                                                             vertices = vertices,
+                                                             degree = polynomial_degree)
         
-        #fill At matrix using slide 39 
-        At_inv = np.ones((n_vertices,n_vertices))
-        At_inv[1:,:] = vertices.T
+        # already store the multi_indices and multi_nomial_coefficients since they remain constant for all datapoints evaluation
+        self.multi_indices: np.ndarray = SimplexPoly.generate_multi_indices(n_dim_simplex+1, polynomial_degree)
+        self.multinomial_coefficients: np.ndarray  = SimplexPoly.multinomial_coefficients( self.multi_indices)
         
-        self.At = np.linalg.inv(At_inv)
-        self.vertices = vertices
+        # Store transformation matrix
+        self.At: np.ndarray = SimplexPoly.make_transformation_matrix(vertices)
+        self.vertices: np.ndarray = vertices
         
-    def __call__(self,datapoint:np.ndarray)-> np.ndarray:
+        # estimator B_coefficiednts covariance. Must be done after setting the multi index and multinomial coefficients as it uses __call__ through the estimator argument. 
+        self.B_coefficients_cov: np.ndarray = SimplexPoly.calculate_covariance(estimator= self, x = x, y = y,vertices =  vertices, degree=  polynomial_degree)
+        
+    def __call__(self,datapoint: np.ndarray)-> np.ndarray:
         """Function that returns the prediction based on the "trained simplex model" 
         Args:
             datapoint (np.ndarray): Shape N_points, n_dim_data
@@ -46,17 +53,16 @@ class EstimatorPoly:
         
         return self._multiple_datapoint_estimator(datapoints= datapoint)
             
-        
 
-    def _single_point_estimator(self,datapoint):
+    def _single_point_estimator(self,datapoint) -> np.ndarray:
         augmented_points = np.ones(len(datapoint) + 1)
         augmented_points[1:] = datapoint
         B_m = self.At @ augmented_points
         
         if np.any(B_m < -1e-12): return np.NaN
-        return self.param_coefficients @ (self.multinomial_coefficients * SimplexPoly.get_basis_function(B_m,self.multi_indices) )
+        return self.B_coefficients @ (self.multinomial_coefficients * SimplexPoly.get_basis_function(B_m,self.multi_indices) )
     
-    def _multiple_datapoint_estimator(self,datapoints):
+    def _multiple_datapoint_estimator(self,datapoints)-> np.ndarray:
         #get indixes with simplex and run over each one
         N_points, _ =datapoints.shape 
         result = np.full(N_points, np.nan)
@@ -67,7 +73,7 @@ class EstimatorPoly:
     
         # Loop over all datapoints within simplex
         for idx in good_indices_lists:
-            result[idx] = self.param_coefficients @ (self.multinomial_coefficients * SimplexPoly.get_basis_function(B_m[:,idx],self.multi_indices))
+            result[idx] = self.B_coefficients @ (self.multinomial_coefficients * SimplexPoly.get_basis_function(B_m[:,idx],self.multi_indices))
             
         return result
         
@@ -202,8 +208,17 @@ class SimplexPoly:
         filtered_datapoints = data[SimplexPoly.get_datapoints_index_in_simplex(data,vertices)]
         return SimplexPoly.barycentric_coordinates(filtered_datapoints,vertices)
         
+    def make_transformation_matrix(vertices: np.ndarray) -> np.ndarray:
         
-    def make_B_matrix(data: np.ndarray, vertices: np.ndarray , degree:int):
+        n_vertices, _ = vertices.shape
+        
+        #fill At matrix using slide 39 
+        At_inv = np.ones((n_vertices,n_vertices))
+        At_inv[1:,:] = vertices.T
+        
+        return np.linalg.inv(At_inv)
+    
+    def make_B_matrix(data: np.ndarray, vertices: np.ndarray , degree:int) -> np.ndarray:
         
         #get multi indices        
         n_vertices, n_dim_simplex = vertices.shape
@@ -226,29 +241,34 @@ class SimplexPoly:
         return B_matrix
     
     def calculate_covariance(estimator,x,y,vertices,degree):
-        B = SimplexPoly.make_B_matrix(data = x, vertices =vertices, degree = degree)
-
-        n,k = B.shape
         
+        # initialisation
+        B = SimplexPoly.make_B_matrix(data = x, vertices =vertices, degree = degree)
+        n_datapoints,k_regressors = B.shape
+        
+        # calculate error
         y_prediction = estimator(x)
         error = y_prediction - y
         
-        variance = np.mean(error **2) / (n-k)
+        # build covariance matrix
+        variance = (error.T @ error) / (n_datapoints-k_regressors)
+        cov_matrix = variance * np.linalg.inv(B.T @ B)
         
-        return variance * np.linalg.inv(B.T @ B)
+        assert(np.all(np.diag(cov_matrix)) > 0)
         
-    def LSE_parameters(x:np.ndarray,y: np.ndarray,vertices: np.ndarray ,degree: int) -> np.ndarray:
+        return cov_matrix
+        
+    def OLS_estimation(cartesian_input:np.ndarray,y: np.ndarray,vertices: np.ndarray ,degree: int) -> np.ndarray:
        
         # make B-matrix -> In this matrix, everything that is not within the simplex is omitted 
-        B = SimplexPoly.make_B_matrix(data = x, vertices =vertices, degree = degree)
-        y = y[SimplexPoly.get_datapoints_index_in_simplex(data = x, vertices = vertices)] #also remove points outside the 
-        return np.linalg.solve(B.T @ B, B.T @ y)
-    
-    def LSE_covariance():
-        raise NotImplementedError
-    
-    def make_estimation_func(x: np.ndarray, y: np.ndarray, vertices: np.ndarray, order: int) -> EstimatorPoly:
-        return EstimatorPoly(x,y,vertices,order)
+        B = SimplexPoly.make_B_matrix(data = cartesian_input, vertices =vertices, degree = degree)
+        y_cleaned = y[SimplexPoly.get_datapoints_index_in_simplex(data = cartesian_input, vertices = vertices)] #Remove points out of the simplex
+        
+        # Estimate the B-coefficients exp
+        return np.linalg.solve(B.T @ B, B.T @ y_cleaned) 
+            
+    def make_estimation_func(x: np.ndarray, y: np.ndarray, vertices: np.ndarray, order: int) -> SimplexPolyEstimator:
+        return SimplexPolyEstimator(x,y,vertices,order)
        
     
     def location_B_coefficients(vertices: np.ndarray,simplices: np.ndarray,polynomial_degree:int) -> np.ndarray:

@@ -2,8 +2,9 @@ from matplotlib import pyplot as plt
 import numpy as np
 from scipy.signal import correlate, correlation_lags
 from matplotlib.collections import LineCollection
-from typing import List, Tuple, Optional
+from typing import List, Tuple, Optional, Callable
 from matplotlib.axes import Axes
+import matplotlib.ticker as mticker
 class Plotter:
     
     def __init__(self):
@@ -86,8 +87,11 @@ class Plotter:
         
         return
 
-
-
+    def set_labels_standard(self, ax: Axes) -> Axes:
+        ax.set_xlabel(r"$\alpha$ [rad]")
+        ax.set_ylabel(r"$\beta$ [rad]")
+        return ax
+    
     def xlims(self, ax, indices, correction_factor=1):    
         xlims = (min(indices) * correction_factor, max(indices) * correction_factor)
         ax.set_xlim(xlims)
@@ -238,31 +242,6 @@ class Plotter:
         return axs
 
 
-
-    # def autocorrelation_func2(self, error: np.ndarray , conf_bounds: bool = True, **kwargs):
-
-    #     # error = estimation - true
-    #     zeromean_error = error - np.mean(error)
-
-    #     corr = correlate(zeromean_error,zeromean_error,method = 'fft')
-    #     corr = corr / np.max(corr)
-    #     corr_lags = correlation_lags(len(error),len(error)) 
-        
-    #     conf_bounds_95 =  1.96 / np.sqrt(len(error))
-    #     fig, ax = plt.subplots(1,1)
-    #     ax.plot(corr_lags,corr, color ='k', **kwargs)
-
-    #     if conf_bounds:
-    #         ax.plot(corr_lags,conf_bounds_95 * np.ones(len(corr_lags) ),'r--',label =r'95% confidence bounds')
-    #         ax.plot(corr_lags,-conf_bounds_95 * np.ones(len(corr_lags)),'r--')
-    #         plt.legend()
-
-    #     ax.set_xlabel(f"Lag")
-    #     ax.set_ylabel("Auto correlation")
-    #     ax = self.add_grid(ax)
-    #     ax = self.xlims(ax, corr_lags)
-    #     return ax
-    
     def autocorrelation_func(self, error: np.ndarray, masks: np.ndarray = False, conf_bounds: bool = True, **kwargs):
     
 
@@ -335,7 +314,6 @@ class Plotter:
             # plot individual ACF
             ax.plot(seg_lags, corr, alpha=0.35, label =f'Segment {sid}', **kwargs)
 
-            # --- per-segment 95% bounds ---
 
 
         # --- NaN-mean across segments on the common lag grid ---
@@ -347,8 +325,8 @@ class Plotter:
             n_lags_segment = np.array(n_lags_segment)
             
             N_effective = n_lags_segment.size**2  / np.sum( 1 / n_lags_segment)  
-            print(f'Effective samples size: {N_effective}')
-            print(f"Number of lags for each interval { n_lags_segment}")
+            # print(f'Effective samples size: {N_effective}')
+            # print(f"Number of lags for each interval { n_lags_segment}")
             cb = 1.96 / np.sqrt(N_effective)#TODO Implement correct formula
             ax.plot(seg_lags, cb * np.ones_like(seg_lags), "r--", label =r'95% confidence bounds')
             ax.plot(seg_lags, -cb * np.ones_like(seg_lags), "r--")
@@ -359,7 +337,6 @@ class Plotter:
         ax = self.add_grid(ax)
         ax = self.xlims(ax, [-min_lags, min_lags])
         ax = self.xlims(ax, [-min_lags, min_lags])
-
         ax.legend()
 
         return ax
@@ -389,7 +366,7 @@ class Plotter:
         - show_vertices (bool): whether to label each vertex with its index
         """
         if ax is None:
-            if fignum: fig, ax = plt.subplots(fignum)
+            if fignum: fig, ax = plt.subplots(num = fignum)
             else: fig, ax = plt.subplots()
         
         # Draw simplex edges
@@ -413,12 +390,11 @@ class Plotter:
         if show_vertices:
             for i, v in enumerate(vertices):
                 ax.text(v[0], v[1], str(i), color='blue', fontsize=8,
-                        ha='center', va='center', bbox=dict(facecolor='white', edgecolor=vertices_color, alpha=0., boxstyle='circle'))
+                        ha='center', va='center', bbox=dict(facecolor='white', edgecolor=vertices_color, alpha=0.9, boxstyle='circle'))
     
         ax.autoscale()
         self.add_grid(ax)
-        #ax.set_aspect('equal')
-        #ax.set_title('Simplicial Mesh with Indices')
+
         return ax
     
     def overlay_scatter(self,ax, points, labels=None, cmap='tab10', marker='o', size=30, zorder=3, label_prefix='Class'):
@@ -437,7 +413,7 @@ class Plotter:
         - label_prefix (str): prefix for legend labels
         """
         if labels is None:
-            ax.scatter(points[:, 0], points[:, 1], c='green', s=size, marker=marker, zorder=zorder)
+            ax.scatter(points[:, 0], points[:, 1], c='b', s=size, marker=marker, zorder=zorder)
         else:
             labels = np.array(labels)
             unique_labels = np.unique(labels)
@@ -558,8 +534,102 @@ class Plotter:
                 ax.text(xi, yi, zi, label, size=10, zorder=1)
         
         return ax
+    
+    @staticmethod
+    def plot_covariance_imshow(parameter_covariance:np.ndarray, transformation: Callable[[np.ndarray], np.ndarray ] = lambda x: x, color_bar_name: str = ""):
+        """_summary_
 
+        Args:
+            parameter_covariance (np.ndarray): matrix with the parameter covariance
+            transformation (_type_, optional): Callable to perform a transformation on the data. Defaults to lambdax:x.
+            color_bar_name (str, optional): Name of the resulting variable . Defaults to "".
+        """
+        
+        fig, ax = plt.subplots(1,1)
+        
+        data = transformation(parameter_covariance)
+        im = ax.imshow(data, cmap=plt.get_cmap("viridis", 100),vmin = data.min(), vmax = data.max())
+        
+        # set labels
+        ax.set_xlabel(r'Model Coefficient $C_i$')
+        ax.set_ylabel(r'Model Coefficient $C_j$')
+        fig.colorbar(im, ax= ax, label = color_bar_name)
+        
+        # force integer ticks since we talk here about 
+        ax.xaxis.set_major_locator(mticker.MaxNLocator(integer = True))
+        ax.yaxis.set_major_locator(mticker.MaxNLocator(integer = True))
+        
+        plt.tight_layout()
+    
+    
+    def plot_result_imshow(
+        self,
+        x, y, z,
+        *, # forces keywords arguments for everything below
+        highlight_xy=None,
+        zlabel=None,
+        zlims=None,
+        grid=True,
+        fignum=0,
+        levels=100,
+        **kwargs
+        ):
+        """
+        Plot scattered (x,y,z) data using tricontourf.
 
+        Accepted kwargs:
+          - tricontourf kwargs: cmap, norm, alpha, extend, vmin, vmax, ...
+          - axes kwargs: xlabel, ylabel, title, xlim, ylim
+        """
+
+        fig, ax = plt.subplots(1, 1, num=fignum)
+
+        # get the Axes.set_ methods
+        ax_keys = {"xlabel", "ylabel", "title", "xlim", "ylim"}
+        ax_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in ax_keys}
+
+        vertices = kwargs.pop("vertices", None)
+        simplices = kwargs.pop("simplices", None)
+        # Color limits
+        if zlims:
+            levels = np.linspace(zlims[0], zlims[1], levels)
+
+        
+        # Plot
+        im = ax.tricontourf(
+            x, y, z,
+            levels=levels,
+            **kwargs
+        )
+
+        # Apply axes properties in one call
+        if ax_kwargs:
+            ax.set(**ax_kwargs)
+
+        # set the colorbar pararms
+        cbar = fig.colorbar(im, ax=ax, label=zlabel)
+        cbar.ax.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.3f"))
+
+        # Highlight point
+        if highlight_xy is not None:
+            ax.plot(*highlight_xy, "ro")
+
+        # Overlay simplices if given
+        if vertices is not None and simplices is not None:
+            self.plot_simplices(
+                vertices=vertices,
+                simplices=simplices,
+                ax=ax,
+            )
+
+        # Make it nice visually
+        ax.set_aspect("equal", adjustable="box")
+        if grid: self.add_grid(ax)
+        plt.tight_layout()
+
+        return fig, ax
+
+    
     def vspans(
         self,
         ax: plt.Axes,
@@ -567,6 +637,7 @@ class Plotter:
         label: Optional[str] = None,
         **kwargs
     ) -> plt.Axes:
+        # This function makes patches such that segments can be visualized.
         for i, (x0, x1) in enumerate(segments):
             ax.axvspan(x0, x1, label=label, **kwargs)
             label = None  # only label the first span
