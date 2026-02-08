@@ -1,17 +1,19 @@
 import numpy as np
+from numpy.typing import NDArray
 import scipy.signal 
 import scipy.stats 
 import matplotlib.pyplot as plt
-from typing import Optional
+from typing import Callable, Optional
 import os
+from src.SimplexModule import Spline
+from src.SimplexModule import SimplexGrid
 
-
-def autocorrelation(x:np.ndarray, confidence_bounds: float= None, fignum:int = 0, dt:float = 1, title: str = ""):
+def autocorrelation(x:NDArray, confidence_bounds: float= None, fignum:int = 0, dt:float = 1, title: str = ""):
     """ 
     Plot the autocorrelation of a 1D signal with optional confidence bounds.
     Parameters
     ----------
-    x : np.ndarray
+    x : NDArray
         Input 1D signal to compute autocorrelation on.
     confidence_bounds : float, optional
         Confidence level between 0 and 1 (e.g., 0.95 for 95% bounds). If provided,
@@ -49,8 +51,9 @@ def autocorrelation(x:np.ndarray, confidence_bounds: float= None, fignum:int = 0
     # Full autocorrelation
     corr_full = scipy.signal.correlate(x, x, mode='full')
     corr = corr_full / np.max(corr_full)  # normalize to max=1
-    lags = np.arange(-N + 1, N) *dt #scale indices such that it becomes time based
     
+    lags = scipy.signal.correlation_lags(len(x), len(x), mode='full') * dt #scale indices such that it becomes time based
+
     #plot
     fig, ax = plt.subplots(num = fignum)
     ax.plot(lags, corr, color='k')
@@ -65,7 +68,7 @@ def autocorrelation(x:np.ndarray, confidence_bounds: float= None, fignum:int = 0
     
     if confidence_bounds:
         alpha = 1 - confidence_bounds
-        z = scipy.stats.norm.ppf(1-alpha*.5)
+        z = 1.96#scipy.stats.norm.ppf(1-alpha*.5)
         conf_bounds = z / np.sqrt(N)
         
         ax.axhline(conf_bounds, color='r', linestyle='--', label=f'{round(confidence_bounds * 100,2)}% Confidence Bound')
@@ -78,7 +81,7 @@ def autocorrelation(x:np.ndarray, confidence_bounds: float= None, fignum:int = 0
     return ax
     
 def residual_1d_plot(
-residuals: np.ndarray,
+residuals: NDArray,
 degree: int,
 continuity_order: int,
 fignum: int = 0,
@@ -90,7 +93,7 @@ training_variance:Optional[float] = None
     Plot 1D spline residuals with optional confidence bounds on the mean.
     Parameters
     ----------
-    residuals : np.ndarray
+    residuals : NDArray
         Array of residual values from spline fitting (1D).
     degree : int
         Degree of the spline used.
@@ -144,7 +147,7 @@ training_variance:Optional[float] = None
     return ax
       
 def B_coefficient_variance_1dplot(
-    coefficients: np.ndarray,
+    coefficients: NDArray,
     degree: int,
     continuity_order: int,
     fignum: int = 0,
@@ -154,7 +157,7 @@ def B_coefficient_variance_1dplot(
 
         Parameters
         ----------
-        coefficients : np.ndarray
+        coefficients : NDArray
             Array of B-coefficient variances (1D).
         degree : int
             Degree of the B-spline basis functions.
@@ -184,21 +187,17 @@ def B_coefficient_variance_1dplot(
 
         return ax
 
-def B_coefficient_bounds(data:np.ndarray,estimated_data:np.ndarray, coefficients:np.ndarray, degree, continuity_order, fignum: int = 0,ax: Optional[plt.Axes] = None):
+def B_coefficient_bounds(estimated_data:NDArray, coefficients:NDArray, degree, continuity_order, fignum: int = 0,ax: Optional[plt.Axes] = None):
         if ax is None:
             fig, ax = plt.subplots(num=fignum)
 
-        ax.plot(coefficients, label = f'B-coefficient values', color= 'b')
+        ax.plot(estimated_data, label = f'Spline estimations', color= 'b')
         
         #make bounds
-        ax.axhline(max(data), color = 'r',label = 'Data bounds' )
-        ax.axhline(min(data), color = 'r' )
+        ax.axhline(max(coefficients), color = 'r',label = 'B-coefficient bounds' )
+        ax.axhline(min(coefficients), color = 'r' )
 
-        ax.axhline(max(estimated_data), color = 'g', label = 'Polynomial bounds' )
-        ax.axhline(min(estimated_data), color = 'g')
-        
-        
-        
+                
         ax.set_xlabel('Data index')
         ax.set_ylabel('Estimated data')
         ax.set_title(f"B-coefficient bounds degree {degree}, continuity= {continuity_order}")
@@ -209,64 +208,222 @@ def B_coefficient_bounds(data:np.ndarray,estimated_data:np.ndarray, coefficients
 
         return ax
     
-
-def load_rmse_grid(results_dirs:str, type_value: int):
-    """
-    Load RMSE-related metrics from a grid of model and continuity order directories.
-
-    This function traverses a directory structure organized by model and continuity orders,
-    reads RMSE data from specified result files, and returns the collected data along with
-    corresponding model and continuity orders.
-
-    Directory structure is expected to follow this format:
-        results_dirs/
-            model_order_*/            # e.g., model_order_2
-                continuity_order_*/   # e.g., continuity_order_1
-                    [result_file].csv # Based on type_value
-
-    Parameters
-    ----------
-    results_dirs : str
-        Path to the root results directory containing subdirectories for model orders.
-    type_value : int
-        Index to select one of the result files:
-            0 -> 'trainiing.csv'
-            1 -> 'own_validation.csv'
-            2 -> 'special_validation.csv'
-
-    Returns
-    -------
-    Tuple of np.ndarray:
-        - rmse_lists (np.ndarray): Array of shape (3, N), where each column contains:
-            [0] RMSE,
-            [1] RMSE as a percentage,
-            [2] Mean of the data.
-        - model_order_list (np.ndarray): Array of model orders corresponding to each row.
-        - continuity_order_lists (np.ndarray): Array of continuity orders corresponding to each row.
-    """
-    typename = ['training.csv', 'own_validation.csv', 'special_validation.csv']
-    model_order_dirs = os.listdir(results_dirs)
     
-    model_order_list =[]
-    continuity_order_lists =[]
-    rmse_lists = []
+def verify_continuity_single_edge(model: Spline,
+                                    simplex1_id: int,
+                                    simplex2_id: int,
+                                    continuity_order: int,
+                                    dx: float = 1e-4,
+                                    tol: float = 1e-2,):
     
-    for model_order_dir in model_order_dirs:
-        model_order_list.append(int(model_order_dir.split("_")[-1]))
-        local_dir = os.path.join(results_dirs,model_order_dir)
-        cont_order_dirs = os.listdir(local_dir)
+
         
-        for cont_order_dir in cont_order_dirs:
-            continuity_order_lists.append(int(cont_order_dir.split("_")[-1]))
-            filename = os.path.join(local_dir,cont_order_dir,typename[type_value])
-            results = np.loadtxt(filename)
-            rmse_lists.append(results)
+        shared_vertices = model.tri.find_shared_vertices(simplex1_id, simplex2_id)
+    
+        # find the line through the shared edge and the line in normal direction y = a x
+        
+        dydx = shared_vertices[1].coordinates - shared_vertices[0].coordinates
+        normal_direction_boundary = np.array([-dydx[1],dydx[0]])
+        assert(dydx @ normal_direction_boundary) < 1e-6, "Normal direction calculation error"
+        normal_direction_boundary = normal_direction_boundary/np.linalg.norm(normal_direction_boundary) 
+        
+        
+        smape = lambda x1, x2: np.abs(x1 - x2) / (np.abs(x1) + np.abs(x2))   
+        center_point = np.mean(shared_vertices,axis=0)
+        errors = []
+        for order in range(continuity_order+1):
+            # point on left side
+            point_left = center_point - dx * normal_direction_boundary
+            # point on right side
+            point_right = center_point + dx * normal_direction_boundary
             
+            if order == 0:
+                evalation_points = np.array([point_left, point_right])
+                evaluations = model.eval(evalation_points)
+                left_evalation = evaluations[0]
+                right_evaluation = evaluations[1]
+            else:
+                raise NotImplementedError
+                left_evalation = model.calculate_directional_derivative(point_left, normal_direction_boundary, order)
+                right_evaluation = model.calculate_directional_derivative(point_right, normal_direction_boundary, order)
+            
+            diff = smape(left_evalation, right_evaluation)
+            errors.append(diff)
+        
+        max_error = max(errors)
+        if max_error > tol:
+            return False, errors, center_point
+        
+        return True, errors, center_point
+        
+        # check continuity at the midpoint of the edge
+        
 
-    return np.array(rmse_lists).T, np.array(model_order_list), np.array(continuity_order_lists)
+def verify_continuity_single_edge_FDM(model: Callable[[NDArray], NDArray],
+                                      vertices: NDArray,
+                                      simplex1: NDArray,
+                                      simplex2: NDArray,
+                                      continuity_order: int,
+                                      dx: float = 1e-4,
+                                      tol: float = 1e-2,
+                                      try_n_points: int = 10) -> None:
     
+        shared_vertices_idx = SimplexGrid.find_simplex_edge(simplex1,simplex2)
+            # get the shared edge vertices
+        shared_vertices = vertices[list(shared_vertices_idx)]
+
+        # find the line through the shared edge and the line in normal direction
+        theta = np.linalg.lstsq(np.column_stack([np.ones(shared_vertices.shape[0]), shared_vertices[:,0]]),shared_vertices[:,1],rcond=None)[0]    
+        normal_direction_boundary = np.array([-theta[1],theta[0]])
+        assert(theta @ normal_direction_boundary) < 1e-6, "Normal direction calculation error"
+        normal_direction_boundary = normal_direction_boundary/np.linalg.norm(normal_direction_boundary) 
+        
+        max_discontinuity = 0
+        
+        # check continuity at random points along the edge
+        for _ in range(try_n_points):
+            # get a random point on the boundary
+            
+            
+            if np.abs(shared_vertices[:,0].min() - shared_vertices[:,0].max()) < 1e-8:
+                x = shared_vertices[0,0]
+                y = np.random.uniform(shared_vertices[:,1].min()+1e-6, shared_vertices[:,1].max()-1e-6)
+                boundary_point = np.array([x,y])
+            else:
+                x = np.random.uniform(shared_vertices[:,0].min()+1e-6, shared_vertices[:,0].max()-1e-6)
+                y = theta[0] + theta[1]*x
+                boundary_point = np.array([x,y])
+        
+
+        
+        
+            if continuity_order == 0:
+                N_points_eval = 1  # first order only not at boundary
+                left_eval_points  = np.array([boundary_point - i*dx*normal_direction_boundary for i in range(1, N_points_eval+1)])
+                right_eval_points = np.array([boundary_point + i*dx*normal_direction_boundary for i in range(1, N_points_eval+1)])
+
+                left_value  = model(left_eval_points)[0]
+                right_value = model(right_eval_points)[0]
+
+
+            elif continuity_order == 1:
+                # 2nd-order accurate one-sided first derivative at boundary
+                def d1_forward(f0, f1, f2, h):
+                    return (-3*f0 + 4*f1 - f2) / (2*h)
+
+                def d1_backward(f0, f_1, f_2, h):
+                    return (3*f0 - 4*f_1 + f_2) / (2*h)
+
+                N_points_eval = 3  # need f0, f1, f2 (or f0, f_-1, f_-2)
+                left_eval_points  = np.array([boundary_point - i*dx*normal_direction_boundary for i in  range(0, N_points_eval)])
+                right_eval_points = np.array([boundary_point + i*dx*normal_direction_boundary for i in  range(0, N_points_eval)])
+
+                try:
+                    left_points  = model(left_eval_points)   # [f0, f_-1, f_-2, f_-3, f_-4]
+                    right_points = model(right_eval_points)  # [f0, f1,  f2,  f3,  f4]
+                except ValueError as e:
+                    print("Error evaluating model for continuity check:", e)
+                    continue
+
+                left_value  = d1_backward(left_points[0], left_points[1], left_points[2], dx)
+                right_value = d1_forward (right_points[0], right_points[1], right_points[2], dx)
+
+
+            elif continuity_order == 2:
+                # 2nd-order accurate one-sided second derivative at boundary
+                def d2_forward(f0, f1, f2, f3, h):
+                    return (2*f0 - 5*f1 + 4*f2 - f3) / (h**2)
+
+                def d2_backward(f0, f_1, f_2, f_3, h):
+                    return (2*f0 - 5*f_1 + 4*f_2 - f_3) / (h**2)
+
+                N_points_eval = 4  # need f0..f3
+                left_eval_points  = np.array([boundary_point - i*dx*normal_direction_boundary for i in  range(0, N_points_eval)])
+                right_eval_points = np.array([boundary_point + i*dx*normal_direction_boundary for i in  range(0, N_points_eval)])
+
+                try:
+                    left_points  = model(left_eval_points)   # [f0, f_-1, f_-2, f_-3, f_-4]
+                    right_points = model(right_eval_points)  # [f0, f1,  f2,  f3,  f4]
+                except ValueError as e:
+                    print("Error evaluating model for continuity check:", e)
+                    continue
+
+                left_value  = d2_backward(left_points[0], left_points[1], left_points[2], left_points[3], dx)
+                right_value = d2_forward (right_points[0], right_points[1], right_points[2], right_points[3], dx)
+
+
+            elif continuity_order == 3:
+                # 2nd-order accurate one-sided third derivative at boundary
     
+                def d3_forward(f0, f1, f2, f3, f4, h):
+                    return (-5*f0 + 18*f1 - 24*f2 + 14*f3 - 3*f4) / (2*h**3)
+
+                def d3_backward(f0, f_1, f_2, f_3, f_4, h):
+                    return (5*f0 - 18*f_1 + 24*f_2 - 14*f_3 + 3*f_4) / (2*h**3)
+
+                N_points_eval = 5  # need f0..f4
+                left_eval_points  = np.array([boundary_point - i*dx*normal_direction_boundary for i in  range(0, N_points_eval)])
+                right_eval_points = np.array([boundary_point + i*dx*normal_direction_boundary for i in  range(0, N_points_eval)])
+
+                try:
+                    left_points  = model(left_eval_points)   # [f0, f_-1, f_-2, f_-3, f_-4]
+                    right_points = model(right_eval_points)  # [f0, f1,  f2,  f3,  f4]
+                except ValueError as e:
+                    print("Error evaluating model for continuity check:", e)
+                    continue
+
+                left_value  = d3_backward(left_points[0], left_points[1], left_points[2], left_points[3], left_points[4], dx)
+                right_value = d3_forward (right_points[0], right_points[1], right_points[2], right_points[3], right_points[4], dx)
+                            
+             
+            else:
+                raise NotImplementedError("Higher order continuity checks are not implemented yet")
+        denom = np.abs(left_value) + np.abs(right_value)
+        # avoid division by zero 
+        smape = 0.0 if denom == 0 else 2 * np.abs(left_value - right_value) / denom
+        # smape = np.abs(left_value - right_value) #overwrite smape since im not sure if i want to use it
+        if smape > tol:
+            return False, [smape], [x,y]
+        max_discontinuity = max(max_discontinuity, smape)
+            
+        return True ,[max_discontinuity], [x,y]
     
+def verify_continuity_all_edges(model: Callable[[NDArray], NDArray],
+                                    vertices: NDArray,
+                                    simplices: NDArray,
+                                    continuity_order: int,
+                                    dx: float = 1e-8,
+                                    tol: float = 1e-5) -> tuple[bool, NDArray, list]:
+       
+        if continuity_order == -1:
+            return True,np.array([ 0]),[0] 
+       
+        adjacent_simplices = SimplexGrid.find_adjacent_simplices(simplices)
+        
+        
+        errors = []
+        points = []
+        global_continious = True
+        for pair in adjacent_simplices:
+            simplex1_idx = simplices[pair[0]]
+            simplex2_idx = simplices[pair[1]]
+            is_continuous, diff, [aoa,beta] = verify_continuity_single_edge(model,
+                                                         vertices,
+                                                         simplex1_idx,
+                                                         simplex2_idx,
+                                                         continuity_order,
+                                                         dx,
+                                                         tol)
+            
+            errors.append(diff)
+            points.append( [aoa,beta])
+            if not is_continuous:
+                global_continious = False
+            
+            
+            # if not is_continuous:
+            #     return False, diff,  [aoa,beta]
+        return global_continious, np.array(errors), points
     
     
 if __name__ == "__main__": 

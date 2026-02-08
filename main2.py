@@ -83,7 +83,7 @@ if __name__ == "__main__":
         #make plots   
         plt.close("all")
         B_coefficient_locations, B_names = SimplexPoly.location_B_coefficients(vertices,np.array([0,1,2]),order)
-        Plot.plot_result_imshow(validation_data.loc[:,"alpha (rad)"],validation_data.loc[:,"beta (rad)"],validation_data.loc[:,"Cm"], fignum=0,
+        Plot.plot_result_tricontourf(validation_data.loc[:,"alpha (rad)"],validation_data.loc[:,"beta (rad)"],validation_data.loc[:,"Cm"], fignum=0,
                                         title= "True data  (validation set)",
                                         xlabel= r'$\alpha$ [rad]',
                                         ylabel= r'$\beta$ [rad]',
@@ -93,7 +93,7 @@ if __name__ == "__main__":
                                         )
         
         
-        Plot.plot_result_imshow(validation_data.loc[:,"alpha (rad)"],validation_data.loc[:,"beta (rad)"],y_estimated_validation, 
+        Plot.plot_result_tricontourf(validation_data.loc[:,"alpha (rad)"],validation_data.loc[:,"beta (rad)"],y_estimated_validation, 
                                         title = "Prediction Simplex Polynomial (validation)", 
                                         fignum=1,
                                         xlabel= r'$\alpha$ [rad]',
@@ -103,7 +103,7 @@ if __name__ == "__main__":
                                         zlims = [-0.1,-0.02]
                                         )
         
-        Plot.plot_result_imshow(validation_data.loc[:,"alpha (rad)"],validation_data.loc[:,"beta (rad)"],y_estimated_validation - validation_data.loc[:,"Cm"], 
+        Plot.plot_result_tricontourf(validation_data.loc[:,"alpha (rad)"],validation_data.loc[:,"beta (rad)"],y_estimated_validation - validation_data.loc[:,"Cm"], 
                                         title = "Error Simplex Polynomial (validation)", 
                                         fignum=2,
                                         xlabel= r'$\alpha$ [rad]',
@@ -113,7 +113,7 @@ if __name__ == "__main__":
                                         )
         
         variances = np.diagonal(estimator.B_coefficients_cov)
-        Plot.plot_result_imshow(B_coefficient_locations[:,0],B_coefficient_locations[:,1],variances,zlims= [min(variances), max(variances)] ,
+        Plot.plot_result_tricontourf(B_coefficient_locations[:,0],B_coefficient_locations[:,1],variances,zlims= [min(variances), max(variances)] ,
                                         title= 'Coefficient Variance Simplex P', 
                                         fignum=3,
                                         xlabel= r'$\alpha$ [rad]',

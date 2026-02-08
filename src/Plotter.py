@@ -483,20 +483,18 @@ class Plotter:
         return ax
     
     
-    def overlay_multi_indices(self, ax, cartesian_location_multi_indices, N_simplices, multi_index_label):
+    def overlay_multi_indices(self, ax, cartesian_location_multi_indices, multi_index_label):
         dx = 0.01  # x offset for text
         dy = -0.01  # y offset for text
 
        
 
-        for simplex in range(N_simplices):
-            points = cartesian_location_multi_indices[simplex]
-            ax.scatter(points[:, 0], points[:, 1], color='k')
-
-            for i in range(points.shape[0]):
-                x, y = points[i]
-                label = multi_index_label[i]
-                ax.text(x + dx, y + dy, label, fontsize=9)
+        # points = cartesian_location_multi_indices[simplex]
+        ax.scatter(cartesian_location_multi_indices[:, 0], cartesian_location_multi_indices[:, 1], color='k')
+        for i in range(cartesian_location_multi_indices.shape[0]):
+            x, y = cartesian_location_multi_indices[i]
+            label = multi_index_label[i]
+            ax.text(x + dx, y + dy, label, fontsize=9)
                 
         
         return ax
@@ -562,16 +560,17 @@ class Plotter:
         plt.tight_layout()
     
     
-    def plot_result_imshow(
+    def plot_result_tricontourf(
         self,
         x, y, z,
         *, # forces keywords arguments for everything below
         highlight_xy=None,
-        zlabel=None,
-        zlims=None,
-        grid=True,
-        fignum=0,
-        levels=100,
+        zlabel:str=None,
+        zlims:List[float]=None,
+        grid:bool=True,
+        fill:bool = True,
+        fignum:int=0,
+        levels:int=25,
         **kwargs
         ):
         """
@@ -581,7 +580,7 @@ class Plotter:
           - tricontourf kwargs: cmap, norm, alpha, extend, vmin, vmax, ...
           - axes kwargs: xlabel, ylabel, title, xlim, ylim
         """
-
+        
         fig, ax = plt.subplots(1, 1, num=fignum)
 
         # get the Axes.set_ methods
@@ -596,11 +595,19 @@ class Plotter:
 
         
         # Plot
-        im = ax.tricontourf(
-            x, y, z,
-            levels=levels,
-            **kwargs
-        )
+        
+        if fill:
+            im = ax.tricontourf(
+                x, y, z,
+                levels=levels,
+                **kwargs
+            )
+        else:
+            im = ax.tricontour(
+                x, y, z,
+                levels=levels,
+                **kwargs
+            )
 
         # Apply axes properties in one call
         if ax_kwargs:
@@ -644,4 +651,38 @@ class Plotter:
 
         return ax
 
-    
+    def plot_H_matrix(self, H:np.ndarray, *,xticks:List[str]=None, fignum : int = 0, title: str = None,):
+        """
+        Plots the measurement matrix H as a heatmap.
+
+        Parameters:
+        - H (np.ndarray): The measurement matrix to plot.
+        """
+        
+        H_bw = (H != 0).astype(int)
+
+        fig, ax = plt.subplots(1, 1, num=fignum)
+        im = ax.imshow(
+                H_bw,
+                cmap="gray_r",   # 0=white, 1=black
+                vmin=0,
+                vmax=1,
+                interpolation="none"
+    )
+
+        # Set labels
+        ax.set_xlabel('global B-Coefficient Index')
+        ax.set_ylabel('equality constraint Index')
+        # fig.colorbar(im, ax=ax, label='H Value')
+
+        # Force integer ticks since we talk here about indices
+        # ax.xaxis.set_major_locator(mticker.MaxNLocator(integer=True))
+        ax.yaxis.set_major_locator(mticker.MaxNLocator(integer=True))
+
+        if title is not None:
+            ax.set_title(title)
+        if xticks is not None:
+            ax.set_xticks(np.arange(len(xticks)))
+            ax.set_xticklabels(xticks, rotation=90)
+        self.add_grid(ax)
+        plt.tight_layout()

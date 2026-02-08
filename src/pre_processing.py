@@ -1,10 +1,16 @@
 import pandas as pd
 import numpy as np
 import os
+import json
 class DataProccesser:
     
     def __init__(self, results_location):
         self.results_location = results_location
+       
+        if not os.path.exists(self.results_location):
+           os.makedirs(self.results_location)
+       
+           
        
     def pre_process(self,data, training_segments , start_index = 0,training_percentage = 0.5):
         
@@ -33,7 +39,7 @@ class DataProccesser:
         return  training_set, validation_set
         
     
-   
+
     def break_dataset_on_glitches(self, data: pd.DataFrame):
         # find if the dataset time_index is not sequential which indicates bad data
         time_jumps = np.diff(data.index)
@@ -142,7 +148,7 @@ class DataProccesser:
         np.savetxt(os.path.join(directory_path,"theta.csv"),theta,delimiter=",")
         np.savetxt(os.path.join(directory_path,"covariance.csv"),cov,delimiter=",")
             
-            
+    
     def get_storage_location(self, model_order:int) -> str:        
         stored_results = os.listdir(self.results_location)
         
@@ -170,19 +176,25 @@ class DataProccesser:
         return directory_path
 
     
-    def store_RMSE(self,RMSE_error: float, mean_error:float, mean_data: float, model_order: int, type:str ):
+    def store_RMSE(self,RMSE_error: float, mean_error:float, mean_data: float, model_order: int, settype:str ):
         
         directory_path = self.get_storage_location(model_order)
       
-        np.savetxt(os.path.join(directory_path,type + ".csv"),
+        np.savetxt(os.path.join(directory_path,settype + ".csv"),
         np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100),mean_data, mean_error]),delimiter=",")
         
-    def store_RMSE_spline(self,RMSE_error: float, mean_data: float, model_order: int, continuity_order:int, type:str ):
+    def store_RMSE_spline(self, RMSE_error: float, mean_error: float, mean_relative_rmse: float, model_order: int, continuity_order: int, type_dataset: str):
         
-        directory_path = self.get_storage_location_spline(model_order,continuity_order)
+        directory_path = self.get_storage_location_spline(model_order, continuity_order)
         
-        np.savetxt(os.path.join(directory_path,type + ".csv"),
-        np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100),mean_data]),delimiter=",")
+        data = {
+            "RMSE": RMSE_error,
+            "relative_RMSE": mean_relative_rmse,
+            "mean_error": mean_error
+        }
+        
+        with open(os.path.join(directory_path, type_dataset + ".json"), 'w') as f:
+            json.dump(data, f)
 
     def load_results(self, path: str, model_order: int):
         
@@ -195,4 +207,31 @@ class DataProccesser:
 
         return theta, covariance, own_validation, special_validation, training_error
     
-    
+    def load_results_spline(self, path: str, model_order: int, continuity_order: int):
+
+        directory_path = os.path.join(
+            path,
+            f"modelorder_{model_order}",
+            f"continuityorder_{continuity_order}"
+        )
+
+        theta = pd.read_csv(
+            os.path.join(directory_path, "theta.csv"),
+            header=None
+        )
+
+        covariance = pd.read_csv(
+            os.path.join(directory_path, "covariance.csv"),
+            header=None
+        )
+
+        with open(os.path.join(directory_path, "own_validation.json"), "r") as f:
+            own_validation = json.load(f)
+
+        with open(os.path.join(directory_path, "special_validation.json"), "r") as f:
+            special_validation = json.load(f)
+
+        with open(os.path.join(directory_path, "training.json"), "r") as f:
+            training_error = json.load(f)
+
+        return theta, covariance, own_validation, special_validation, training_error

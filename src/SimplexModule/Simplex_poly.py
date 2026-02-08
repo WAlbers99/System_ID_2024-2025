@@ -148,26 +148,33 @@ class SimplexPoly:
         
         return np.linalg.inv(At_inv) @ data_m
     
-    def generate_multi_indices(data_dim: int, degree:int):
+    def generate_multi_indices(n_vertices_simplex: int, polynomial_degree:int):
      """
      
      Generate all non-negative integer tuples of length 
      whose elements sum to `degree`, sorted in descending lexicographic order.
      """
      # All combinations in [0, degree]^dim
-     candidates = [p for p in product(range(degree + 1), repeat=data_dim) if sum(p) == degree]
+     candidates = [p for p in product(range(polynomial_degree + 1), repeat=n_vertices_simplex) if sum(p) == polynomial_degree]
 
      # Sort them in descending lexicographic order
      sorted_tuples = sorted(candidates, reverse=True)
 
      return np.array(sorted_tuples)
     
-    def multinomial_coefficients(multi_indices:np.ndarray):
-        d = np.sum(multi_indices,1)[0]
+    def multinomial_coefficients(multi_indices:np.ndarray, polynomial_degree = None):
+        if polynomial_degree:
+            d = polynomial_degree
+        else:
+            d = np.sum(multi_indices,1)[0]
         return factorial(d) /np.prod(factorial(multi_indices),axis = 1)
     
+    
     def get_basis_function(B_m_single, multi_indices):
+        
         return np.prod(B_m_single ** multi_indices,1)
+    
+    
     
     def get_datapoints_index_in_simplex(data:np.ndarray,vertices:np.ndarray)-> np.ndarray:
         """ Function that checks whether the points in a cartesian coordinates system are within the simplex vertices
@@ -194,14 +201,19 @@ class SimplexPoly:
         if n_dim !=ndim: raise ValueError(f"dimensions of data and the vertices are not compatible {n_dim, ndim}")
         if n_vertices != ndim +1: raise ValueError(f'number of vertices does not match the dimension of the vertics')
         
-        #use tsearch
+        # this is an delaunay triangulation of a single simplex so this is a valid 
+        # method to do
         tri = Delaunay(vertices)
         s = tsearch(tri,data)
         
         return np.argwhere([s ==0])[:,1]
+
+        
+            
+        
     
-    def get_N_B_coefficients(degree:int, dimension:int) -> int:
-        return int(comb(degree+dimension,dimension))
+    def get_N_B_coefficients(polynomial_degree:int, dim_data:int) -> int:
+        return int(comb(polynomial_degree+dim_data,dim_data))
     
     def get_barycentric_within_simplex(data:np.ndarray,vertices:np.ndarray)-> np.ndarray:
         #get datapoints within the simplex
