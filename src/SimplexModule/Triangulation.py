@@ -9,6 +9,7 @@ class Triangulation():
     def __init__(self, simplices: List[Simplex]):
         
         self.simplices = self._validate_simplices(simplices)
+        self.vertices = self._vertices()
     
    
     # validation functions
@@ -25,6 +26,22 @@ class Triangulation():
             raise ValueError(f"Multiple simplices with same id")
         
         return sorted_simplics
+    
+     
+    def _vertices(self)-> dict:
+        
+        vertices = []
+        vertex_ids = []
+        for simplex in self.simplices:
+            
+            for vertex in list(simplex.vertices):
+                if vertex.id not in vertex_ids:
+                    vertices.append(vertex)
+                    vertex_ids.append(vertex_ids)
+        
+        return vertices
+            
+        
     
     # properties
     @property
@@ -48,6 +65,8 @@ class Triangulation():
             raise LookupError(f"{len(correct_simplex_index)} simplices with index {id} is in this triangulation")
         
         return self.simplices[correct_simplex_index[0]]
+
+   
         
     
     def find_connected_simplices(self) -> List[List[int]]:

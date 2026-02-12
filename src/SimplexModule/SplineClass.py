@@ -1,4 +1,4 @@
-from src.SimplexModule import Triangulation, SimplexPoly
+from src.SimplexModule import Triangulation, generate_multi_indices, multinomial_coefficients
 import scipy.linalg as spla
 import numpy as np
 from numpy.typing import NDArray
@@ -27,6 +27,120 @@ class Spline():
         
      # build matrix functions
     
+    
+    # public API
+    def make_estimator(self, datapoints_c: NDArray, Y: NDArray, solver: Callable) -> None:
+        
+        # estimate B-coefficients
+        B_global, Y_global, I_map = self._build_regression_matrices( datapoints_c, Y)
+        H_global = self._build_smoothness_matrix()
+        b_coefficients, covariance = solver(B = B_global,Y =  Y_global,H = H_global)
+        self._set_B_coefficients(b_coefficients)
+        
+        
+        # estimate covariance matrix
+        estimation = self.eval(datapoints_c)
+        error = estimation - Y
+        training_var = (error.T @ error) / (len(Y) - self.n_b_coefficients)
+        self.cov = training_var * covariance
+        
+        # store matrices for visualisation
+        self.H = H_global
+        self.B = B_global
+        
+    def is_in(self, datapoints_c: NDArray) -> NDArray[np.bool]:
+        
+        result = np.full(datapoints_c.shape[0], np.False_)
+        for simplex in self.tri.simplices:
+            
+            mask = simplex.point_is_in(datapoints_c)
+            result[mask] = np.True_
+        
+        return result
+    
+    def find_simplex(self, datapoints_c: NDArray) -> NDArray[np.int_]:
+        
+        result = np.full(datapoints_c.shape[0], np.nan)
+        for simplex in self.tri.simplices:
+            
+            mask = simplex.point_is_in(datapoints_c)
+            result[mask] = simplex.id
+        
+        return result
+    
+    def eval(self, datapoints_c: NDArray) -> NDArray:
+        
+        # make sure that the correct shape is there for generating the results vector
+        if datapoints_c.ndim ==1:
+           datapoints_c.reshape(1,-1)
+        results = np.full(datapoints_c.shape[0], np.nan)
+        
+        # looping all the simplices to evaluate the correct simplex
+        # evaluate the simplex polynomials at the simplex class level.
+        for simplex in self.tri.simplices:
+            
+            is_in_simplex = simplex.point_is_in(datapoints_c)
+            results[is_in_simplex] = simplex.eval(datapoints_c[is_in_simplex])
+        
+        return results
+            
+    def directional_derivative(self, datapoints_c: NDArray, direction: NDArray, order ) -> NDArray:
+           
+        # make sure that the correct shape is there for generating the results vector
+        if datapoints_c.ndim ==1:
+           datapoints_c = datapoints_c.reshape(1,-1)
+        if direction.ndim ==1:
+            direction = direction.reshape(1,-1)
+           
+           
+        assert (datapoints_c.shape == direction.shape)
+        
+        n_datapoints = datapoints_c.shape[0]
+        results = np.full(n_datapoints, np.nan)
+        
+        
+        
+        # looping all the simplices to evaluate the correct simplex
+        # evaluate the simplex polynomials at the simplex class level.
+        for simplex in self.tri.simplices:
+            
+            is_in_simplex = simplex.point_is_in(datapoints_c)
+            
+            if (n_datapoints ==1 and not is_in_simplex) or not is_in_simplex.all():
+                continue
+                        
+            results[is_in_simplex] = simplex.directional_derivative(datapoints_c[is_in_simplex], direction[is_in_simplex], order)
+        
+        return results
+    # spline properties
+    @property
+    def B_coefficient_names(self)-> NDArray[np.str_]:
+        names = []
+        
+        for simplex in self.tri.simplices:
+            names.extend(simplex.B_coefficients_names)
+        return names
+    
+    @property
+    def location_b_coefficients_cartesian(self) -> NDArray:
+        locations = []
+        
+        for simplex in self.tri.simplices:
+            locations.append(simplex.location_b_coefficients_cartesian)
+        return np.vstack(locations)
+    
+    @property
+    def B_coefficients(self) -> NDArray[np.float64]:
+        coefficients = []
+        
+        for simplex in self.tri.simplices:
+            coefficients.append(simplex.B_coefficients)
+        
+        return np.concatenate(coefficients)
+       
+    
+    
+    # internal building functions
     def _build_regression_matrices(self, datapoints_c: NDArray, Y: NDArray) -> NDArray:
         
         # make lists to store the results which are later used to make the (block) matrices/vectors
@@ -55,6 +169,9 @@ class Spline():
         connected_simplices = self.tri.find_connected_simplices()
         
         H = []
+        
+        if self.continuity_order == -1:
+            return np.zeros((2,self.n_b_coefficients))
         
         for order in range(self.continuity_order+1):
             for id1, id2 in connected_simplices:
@@ -102,10 +219,10 @@ class Spline():
         index_out_vertex_1 = simplex1.position_vertex(out_vertex_1.id)
 
        # The edge consists of n-1 vertices, where n is total amount of indices
-        left_multi_indices = SimplexPoly.generate_multi_indices(simplex1.n_vertices,self.polynomial_degree)
+        left_multi_indices = generate_multi_indices(simplex1.n_vertices,self.polynomial_degree)
         mask = left_multi_indices[:,index_out_vertex_1] == desired_order
         left_multi_indices = left_multi_indices[mask.ravel()]
-        expension_terms =  SimplexPoly.generate_multi_indices(simplex1.n_vertices,desired_order)
+        expension_terms =  generate_multi_indices(simplex1.n_vertices,desired_order)
         
         
         # map k0, k1 from LH to k0,k1 on RH
@@ -131,7 +248,7 @@ class Spline():
             
             
             # calculate the terms for the RH side of the equal sign at 73
-            RH_entries = SimplexPoly.multinomial_coefficients(expension_terms)* simplex2.get_basis_function(bary_out_vertex_1, expension_terms)
+            RH_entries = multinomial_coefficients(expension_terms)* simplex2.get_basis_function(bary_out_vertex_1, expension_terms)
             
         
             # first find the index in the b-coefficient vector for the multi indices and map that to the global vector
@@ -147,69 +264,7 @@ class Spline():
         return np.vstack(H_two_simplices)
         
         
-    def make_estimator(self, datapoints_c: NDArray, Y: NDArray, solver: Callable) -> None:
-        
-        # estimate B-coefficients
-        B_global, Y_global, I_map = self._build_regression_matrices( datapoints_c, Y)
-        H_global = self._build_smoothness_matrix()
-        b_coefficients, covariance = solver(B = B_global,Y =  Y_global,H = H_global)
-        self._set_B_coefficients(b_coefficients)
-        
-        
-        # estimate covariance matrix
-        estimation = self.eval(datapoints_c)
-        error = estimation - Y
-        training_var = (error.T @ error) / (len(Y) - self.n_b_coefficients)
-        self.cov = training_var * covariance
-        
-        # store matrices for visualisation
-        self.H = H_global
-        self.B = B_global
-        
-    
-    def eval(self, datapoints_c: NDArray) -> NDArray:
-        
-        # make sure that the correct shape is there for generating the results vector
-        if datapoints_c.ndim ==1:
-           datapoints_c.reshape(1,-1)
-        results = np.full(datapoints_c.shape[0], np.nan)
-        
-        # looping all the simplices to evaluate the correct simplex
-        # evaluate the simplex polynomials at the simplex class level.
-        for simplex in self.tri.simplices:
-            
-            is_in_simplex = simplex.point_is_in(datapoints_c)
-            results[is_in_simplex] = simplex.eval(datapoints_c[is_in_simplex])
-        
-        return results
-            
-            
-    # spline properties
-    @property
-    def B_coefficient_names(self)-> NDArray[np.str_]:
-        names = []
-        
-        for simplex in self.tri.simplices:
-            names.extend(simplex.B_coefficients_names)
-        return names
-    
-    @property
-    def location_b_coefficients_cartesian(self) -> NDArray:
-        locations = []
-        
-        for simplex in self.tri.simplices:
-            locations.append(simplex.location_b_coefficients_cartesian)
-        return np.vstack(locations)
-    
-    @property
-    def B_coefficients(self) -> NDArray[np.float64]:
-        coefficients = []
-        
-        for simplex in self.tri.simplices:
-            coefficients.append(simplex.B_coefficients)
-        
-        return np.concatenate(coefficients)
-       
+   
     #    validation functions
     def _validate_correct_order_simplices(self) -> None:
         

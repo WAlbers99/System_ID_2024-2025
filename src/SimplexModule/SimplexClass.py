@@ -3,7 +3,7 @@
 
 
 from src.SimplexModule.Vertex import Vertex
-from src.SimplexModule.Simplex_poly import SimplexPoly
+from src.SimplexModule import generate_multi_indices, multinomial_coefficients
 from typing import List
 import numpy as np
 from numpy.typing import NDArray
@@ -21,8 +21,8 @@ class Simplex:
 
         # make transformation matrix and multi indices/ multi nomial coefficients
         self._A = self._make_transformation_matrix_A()
-        self.multi_indices = SimplexPoly.generate_multi_indices(self.n_vertices, self.polynomial_degree)
-        self._multinomial_coefficents  = SimplexPoly.multinomial_coefficients(self.multi_indices,self.polynomial_degree)
+        self.multi_indices = generate_multi_indices(self.n_vertices, self.polynomial_degree)
+        self._multinomial_coefficents  = multinomial_coefficients(self.multi_indices,self.polynomial_degree)
         
         
         
@@ -48,6 +48,40 @@ class Simplex:
         results[~I_map] = 0
         
         return results
+    
+    def directional_derivative(self, datapoint_c: NDArray, direction: NDArray, derivative_order = int) -> NDArray:
+        
+        if not self._ESTIMATOR:
+            raise RuntimeError(f"Simplex Polynomial is not ready for evaluation,"
+                               f"First call set B-coeffficients() ")
+        
+        
+        point_two_deriv = datapoint_c +  direction
+        
+        # transform to bary and check if point is in the simplex
+        I_map = self.point_is_in(datapoint_c)
+        datapoints_b = self._to_barry(datapoint_c)
+        datapoint_two_b = self._to_barry(point_two_deriv)
+        
+        a = datapoint_two_b - datapoints_b 
+        assert(np.sum(a, axis = 1) < 1e-6)
+        
+        # calculate the estimated result and set to zero if the value is not in the simplex
+        reduced_multi_indices = generate_multi_indices(self.n_vertices, self.polynomial_degree - derivative_order)
+        multinomial_reduced = multinomial_coefficients(reduced_multi_indices)
+        casteljau = self._casteljau(a, derivative_order)
+        
+        basis_funcs = multinomial_reduced * self.get_basis_function(datapoints_b, reduced_multi_indices)
+        results = basis_funcs @ casteljau @ self.B_coefficients
+        results[~I_map] = 0
+        
+        return results
+    
+    
+    
+    
+    
+    
         
     # public API
     def make_estimator(self, datapoints_c: NDArray, Y: NDArray) -> None:
@@ -63,7 +97,7 @@ class Simplex:
         self.set_B_coefficients(b_coefficients)
         
         #calculate errors
-        estimation = self(datapoints_c)
+        estimation = self.eval(datapoints_c)
         epsilons = estimation - Y
         
         # calculate parameter covariance matrix
@@ -274,7 +308,6 @@ class Simplex:
         return np.linalg.solve(self._A, points_b.T)[1:].T
     
    
-
     def _sort_vertices(self, vertices:List[Vertex]):
         sorted_vertices = sorted(vertices, key = lambda vertex: vertex.id) 
         vertices_ids = set([simplex.id for simplex in sorted_vertices])
@@ -316,9 +349,26 @@ class Simplex:
         if len(data.shape) ==1:
             return 1
         return data.shape[0]
-  
-
+    
+    def _casteljau(self, directional_coordinate: NDArray, order: int) -> NDArray:
+        thetas = generate_multi_indices(self.n_vertices, self.polynomial_degree)
+        kappas = generate_multi_indices(self.n_vertices, self.polynomial_degree - order)
         
+        P = np.zeros((len(kappas), len(thetas)))
+  
+        for i, kappa in enumerate(kappas):
+                    for j, theta in enumerate(thetas):
+                        gamma = theta - kappa
+
+                        if np.all(gamma >= 0) and int(np.sum(gamma)) == int(order):
+
+                            multinomial_coefficient = multinomial_coefficients( np.array([gamma]))
+                            basis_terms = self.get_basis_function(directional_coordinate,  np.array([gamma]))
+                            
+                            P[i, j] = multinomial_coefficient * basis_terms
+                            
+        return P
+                
         
         
     

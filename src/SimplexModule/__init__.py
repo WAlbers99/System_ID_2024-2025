@@ -1,7 +1,5 @@
-from .Simplex_poly import SimplexPoly, SimplexPolyEstimator
 from .SimplexGrid import *
-from .SimplexSpline import SimplexSpline, SimplexSplineEstimator
-
+from .util import *
 from .SimplexClass import Simplex
 from .Vertex import Vertex
 from .Triangulation import Triangulation

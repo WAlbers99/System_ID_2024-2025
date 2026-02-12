@@ -5,6 +5,8 @@ from matplotlib.collections import LineCollection
 from typing import List, Tuple, Optional, Callable
 from matplotlib.axes import Axes
 import matplotlib.ticker as mticker
+from src.SimplexModule import Simplex, Vertex
+
 class Plotter:
     
     def __init__(self):
@@ -354,7 +356,7 @@ class Plotter:
         plt.grid()
         plt.show()
     
-    def plot_simplices(self,vertices, simplices, ax=None, annotate=True, show_vertices=True, fignum = None, vertices_color = None):
+    def plot_simplices(self,vertices: List[Vertex], simplices: List[Simplex], ax=None, annotate=True, show_vertices=True, fignum = None, vertices_color = None):
         """
         Plot a mesh of simplices and annotate with simplex and vertex indices.
     
@@ -372,24 +374,24 @@ class Plotter:
         # Draw simplex edges
         segments = []
         for i, simplex in enumerate(simplices):
-            k = len(simplex)
-            for j in range(k):
-                start = vertices[simplex[j]]
-                end = vertices[simplex[(j + 1) % k]]
+            for j,vertex in enumerate(simplex.vertices):
+                start = vertex.coordinates
+                end = simplex.vertices[(j + 1) % simplex.n_vertices].coordinates
                 segments.append([start, end])
             
             # Annotate simplex index at centroid
             if annotate:
-                centroid = vertices[simplex].mean(axis=0)
-                ax.text(*centroid, str(i), color='red', ha='center', va='center', fontsize=9)
+                
+                centroid =np.array([vertex.coordinates for vertex in simplex.vertices]).mean(axis = 0)
+                ax.text(*centroid, str(simplex.id), color='red', ha='center', va='center', fontsize=9)
         
         lc = LineCollection(segments, colors='black', linewidths=1)
         ax.add_collection(lc)
     
         # Annotate vertex indices
         if show_vertices:
-            for i, v in enumerate(vertices):
-                ax.text(v[0], v[1], str(i), color='blue', fontsize=8,
+            for vertex in vertices:
+                ax.text(*vertex.coordinates, str(vertex.id), color='blue', fontsize=8,
                         ha='center', va='center', bbox=dict(facecolor='white', edgecolor=vertices_color, alpha=0.9, boxstyle='circle'))
     
         ax.autoscale()
@@ -397,7 +399,7 @@ class Plotter:
 
         return ax
     
-    def overlay_scatter(self,ax, points, labels=None, cmap='tab10', marker='o', size=30, zorder=3, label_prefix='Class'):
+    def overlay_scatter(self,ax, points, labels=None, cmap='tab20', marker='o', size=30, zorder=3, label_prefix='Simplex'):
  
         """
         Overlay scatter points with optional class-based coloring.
@@ -425,14 +427,14 @@ class Plotter:
                            color=colors[i],
                            s=size,
                            marker=marker,
-                           label=f"{label_prefix} {label}",
+                           label=f"{label_prefix} {int(label)}",
                            zorder=zorder)
     
-            ax.legend() 
+            # ax.legend(loc="center left", bbox_to_anchor=(1, 0.5)) 
 
         
     def plot_3d_surface_with_point(self,x, y, z, highlight_xy= None, xlabel= 'x', ylabel='y', zlabel=None,
-                               title=None, xlims=None, ylims=None, zlims=None, grid=True, fignum=0, cmap = 'viridis'):
+                               title=None, xlims=None, ylims=None, zlims=None, grid=True, fignum=0, cmap = 'viridis', colorbar: bool = False):
         
         """
         Plots a 3D surface from scattered (x, y, z) data and highlights a point.
@@ -452,10 +454,17 @@ class Plotter:
         y = np.asarray(y)
         z = np.asarray(z)
 
+        
         fig = plt.figure(fignum)
         ax = fig.add_subplot(111, projection='3d')
         # Plot the surface using triangulation
-        ax.plot_trisurf(x, y, z, cmap=cmap, edgecolor='none', linewidth=0)
+        surface = ax.plot_trisurf(x, y, z, cmap=cmap, edgecolor='none', linewidth=0.1, antialiased = True)
+        
+        
+        if colorbar:
+            fig.colorbar(surface, ax = ax,orientation="horizontal",
+                pad=0.1,
+                shrink=0.6)
 
         if highlight_xy is not None:
             x0, y0 = highlight_xy
@@ -501,8 +510,9 @@ class Plotter:
     
     def plot_3d_scatter(self,x, y, z, 
                     point_labels=None, 
-                    xlabel='X Axis', ylabel='Y Axis', zlabel='Z Axis', 
+                    *, xlabel='X Axis', ylabel='Y Axis', zlabel='Z Axis', 
                     title='3D Scatter Plot',
+                    zlims = None,
                     ax=None, fignum=None):
         """
         Plots a 3D scatter plot with optional point labels and axis labels.
@@ -531,10 +541,14 @@ class Plotter:
             for xi, yi, zi, label in zip(x, y, z, point_labels):
                 ax.text(xi, yi, zi, label, size=10, zorder=1)
         
+        if zlims: ax.set_zlim(zlims)
+        
         return ax
     
     @staticmethod
-    def plot_covariance_imshow(parameter_covariance:np.ndarray, transformation: Callable[[np.ndarray], np.ndarray ] = lambda x: x, color_bar_name: str = ""):
+    def plot_covariance_imshow(parameter_covariance:np.ndarray, 
+                               transformation: Callable[[np.ndarray], np.ndarray ] = lambda x: x, 
+                               color_bar_name: str = "" , *, fignum: int| None = None):
         """_summary_
 
         Args:
@@ -543,10 +557,11 @@ class Plotter:
             color_bar_name (str, optional): Name of the resulting variable . Defaults to "".
         """
         
-        fig, ax = plt.subplots(1,1)
+
+        fig, ax = plt.subplots(1,1, num = fignum)
         
         data = transformation(parameter_covariance)
-        im = ax.imshow(data, cmap=plt.get_cmap("viridis", 100),vmin = data.min(), vmax = data.max())
+        im = ax.imshow(data, cmap=plt.get_cmap("viridis", 25),vmin = data.min(), vmax = data.max())
         
         # set labels
         ax.set_xlabel(r'Model Coefficient $C_i$')

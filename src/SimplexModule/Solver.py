@@ -67,11 +67,10 @@ def make_KKT_matrices(B: NDArray,H: NDArray):
             M = [[BᵀB, Hᵀ],
                  [ H ,  0 ]]
     """
-    BTB = B.T @ B       
-    HT = H.T          
+         
     zero_block = np.zeros((H.shape[0], H.shape[0]))
     # Stack the blocks to form M
-    top = np.hstack((BTB, HT))
+    top = np.hstack((B.T @ B, H.T))
     bottom = np.hstack((H, zero_block))
     M = np.vstack((top, bottom))
     return M

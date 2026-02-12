@@ -295,18 +295,18 @@ if __name__ == "__main__":
                     mean_error= np.mean(training_error),
                     mean_data= np.mean(train_data.iloc[:,0].to_numpy()),
                     model_order= model_order,
-                    type = 'training_data')
+                    settype = 'training_data')
             processor.store_RMSE(RMSE_error=prediction_error_validation,
                     mean_error= np.mean(y_estimated_own- y_true_own_val),
                     mean_data=np.mean(y_true_own_val),
                     model_order=model_order,
-                    type="own_validation")
+                    settype="own_validation")
 
             processor.store_RMSE(RMSE_error=prediction_error_special_validation,
                     mean_error= np.mean(y_estimated_special- y_true_special),
                     mean_data=np.mean(y_true_special),
                     model_order=model_order,
-                    type="special_validation")
+                    settype="special_validation")
 
 
 

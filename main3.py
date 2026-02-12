@@ -1,6 +1,9 @@
-from src.Simplex import SimplexGrid, SimplexPoly, SimplexSpline, SimplexSplineEstimator
+from src.SimplexModule import SimplexGrid, Vertex, Spline, Triangulation, Simplex
+from src.SimplexModule.SimplexGrid import make_dense_grid_plotting
+from src.SimplexModule.Solver import nullspace_solver
 from src import Plotter,Loader , DataProccesser, Validation
 from src.Validation import rmse, relative_rmse
+from src.Validation.SplineValidation import verify_continuity_all_edges
 import numpy as np
 import pandas as pd
 from matplotlib import pyplot as plt
@@ -19,88 +22,89 @@ def make_combinations_of_settings(Nxs: list[int], Nys: list[int], polynomial_ord
                             
 
 def perform_B_spline_identification(fitting_parameters: List[Tuple[Tuple[int,int], int, int]], 
-                                    train_data: np.ndarray, validation_data: np.ndarray, special_val_data: np.ndarray,
+                                    train_data: pd.DataFrame, validation_data: pd.DataFrame, special_val_data: pd.DataFrame,
                                     AoAlims_rad: list[float], sideslip_lims_rad: list[float], STORE_NUMERICAL_RESULTS: bool,
                                     ALLCOMBINATIONS: bool, SHOWPLOTS: bool, SPLINEVALDIATION: bool):        
         rad2deg = np.degrees(1)
 
+        no_continuity = []
+        max_discontinuity = 0
+        
+        
         for ((Nx,Ny), polynomial_degree, continuity_order) in fitting_parameters:
-                
                 
                 print(f'\nPerforming aerodynamical model identification for Nx: {Nx}, Ny: {Ny}, polynomial degree {polynomial_degree}, continuity order {continuity_order}')
                 results_location = os.path.abspath(os.path.join('results3',f'Nx_{Nx}-Ny_{Ny}'))
                 processor = DataProccesser(results_location)
                 
                 #first make standard rectangular grid
-                vertices = SimplexGrid.make_grid(mins=[AoAlims_rad[0],sideslip_lims_rad[0]],
+                vertices = SimplexGrid.make_grid_adapted(mins=[AoAlims_rad[0],sideslip_lims_rad[0]],
                                      maxs= [AoAlims_rad[1],sideslip_lims_rad[1]],
                                      N_intervals= [Nx,Ny])
-                simplices = SimplexGrid.triangulate_grid(Nx,Ny)
+                simplices = SimplexGrid.triangulate_grid_center(Nx,Ny,vertices)
 
-                #remove simplices which have no data in both datasets.
-                I_map1, _ = SimplexSpline.tsearchn(KF_filtered_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),vertices,simplices)
-                I_map2, _ = SimplexSpline.tsearchn(special_val_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),vertices,simplices)
                 
-                assert (np.unique(I_map1) == np.unique(I_map2)).all() , "Training and validation data cover exactly the same simplices"
-                simplices_with_no_data = np.setdiff1d(np.arange(simplices.shape[0]), np.concatenate((I_map1,I_map2),axis = 0))
-                simplices = np.delete(simplices,simplices_with_no_data,axis=0)
+                # make the instance of the vertices, simplices and the triangulation
+                vertices = np.array([Vertex(coord, id) for id, coord in enumerate(vertices)])
+                simplices = [Simplex(vertices[simplex],i,polynomial_degree) for i,simplex in enumerate(simplices)]
+                triangulation = Triangulation(simplices)
+                spline = Spline(triangulation, polynomial_degree, continuity_order)
 
+            
                 # estimate the parameters of the spline
-                estimator: SimplexSplineEstimator # Type annotations to help prevent typos
-                estimator, training_error = SimplexSpline.Make_B_spline(data =train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),
-                                        Y = train_data.loc[:, "Cm"].to_numpy(),
-                                        vertices = vertices,
-                                        simplices = simplices,
-                                        continuity_order = continuity_order,
-                                        polynomial_degree = polynomial_degree,
-                                        method = 1) # 0 is langragian, 1 is null space, 2 is pseudo inverse
+                spline.make_estimator(datapoints_c=train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),
+                                      Y =train_data.loc[:, "Cm"].to_numpy(),
+                                      solver= nullspace_solver)
+                
 
-
-                # #Calculate RMSE of each dataset
+                # Calculate RMSE of each dataset
                 # training errors
-                y_estimated_training = estimator(train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
+                y_estimated_training = spline.eval(train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
                 training_rmse = rmse(y_estimated_training,train_data.loc[:,"Cm"].to_numpy())
-                training_rmse_percentage = relative_rmse (y_estimated_training,train_data.loc[:,"Cm"].to_numpy())*100
+                training_rmse_percentage = relative_rmse(y_estimated_training,train_data.loc[:,"Cm"].to_numpy())*100
                 print(f'Training rmse: {training_rmse:.5f} ',
                        f'relative rmse: {training_rmse_percentage:.2f}% ',
-                       f'mean error: {np.mean(y_estimated_training - train_data.loc[:,"Cm"].to_numpy()):.4f}')
+                       f'mean error: {np.mean(y_estimated_training - train_data.loc[:,"Cm"].to_numpy()):.3e}')
 
 
                  # own validation errors
-                y_own_validation = estimator(validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
+                y_own_validation = spline.eval(validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
                 validation_rmse = rmse(y_own_validation,validation_data.loc[:,"Cm"].to_numpy())
                 validation_rmse_percentage = relative_rmse(y_own_validation , validation_data.loc[:,"Cm"].to_numpy())*100
                 print(f'Validation rmse: {validation_rmse:.5f} ', 
                        f'relative rmse: {validation_rmse_percentage:.2f}% ',
-                       f'mean error: {np.mean(y_own_validation -validation_data.loc[:,"Cm"].to_numpy()):.4f}')
+                       f'mean error: {np.mean(y_own_validation -validation_data.loc[:,"Cm"].to_numpy()):.3e}')
 
 
 
                  # Special validation set errors   
-                y_estimated_validation_special = estimator(special_val_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
+                y_estimated_validation_special = spline.eval(special_val_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
 
-                # only compute the indices that are within the simplex
-                
-                valid_indice_special_validation = np.where(~np.isnan(y_estimated_validation_special))[0]
+                # only compute the indices that are within the triangulation. There is no model outside the triangulation 
+                valid_indice_special_validation = spline.is_in(special_val_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
                 
                 special_validation_rmse = rmse(y_estimated_validation_special[valid_indice_special_validation],special_val_data.loc[:,"Cm"].to_numpy()[valid_indice_special_validation])
-                special_validation_rmse_percentage = relative_rmse (y_estimated_validation_special[valid_indice_special_validation] , special_val_data.loc[:,"Cm"].to_numpy()[valid_indice_special_validation])*100
+                special_validation_rmse_percentage = relative_rmse(y_estimated_validation_special[valid_indice_special_validation] , special_val_data.loc[:,"Cm"].to_numpy()[valid_indice_special_validation])*100
                 special_mean_error = np.mean((y_estimated_validation_special - special_val_data.loc[:,"Cm"].to_numpy())[valid_indice_special_validation])
                 print(f'Special Validation rmse: {special_validation_rmse:.5f}, ',
                         f'relative rmse: {special_validation_rmse_percentage:.2f}% ',
-                        f'mean error: {special_mean_error:.4f}')
+                        f'mean error: {special_mean_error:.3e}')
                 print(f'Number of valid points in special validation set: {len(valid_indice_special_validation)} out of {len(y_estimated_validation_special)}')
 
+                tol = 1e-3
+                is_continuous, discontinuity, discontinuity_points = verify_continuity_all_edges(model = spline,
+                        continuity_order= continuity_order, dx = 1e-8, tol= tol)
+                print(f'Spline continuity of order {continuity_order} satisfied: {is_continuous} with max discontinuity {float(max(discontinuity.flatten())):.5e}')
+                if not is_continuous:
+                        no_continuity.append( (Nx,Ny,polynomial_degree,continuity_order, float(max(discontinuity.flatten())), 0) )
+                        for discont, point in zip(discontinuity, discontinuity_points):
+                                if np.max(discont) > tol: print(f"point: {point} , errors: {discont}")
                 
-                is_continuous, discontinuity = Validation.SplineValidation.verify_continuity_all_edges(model = estimator,
-                        vertices= vertices,simplices= simplices,
-                        continuity_order= continuity_order, dx = 1e-8, tol= 1e-4)
-                print(f'Spline continuity of order {continuity_order} satisfied: {is_continuous} with discontinuity {float(discontinuity):.5e}')
-                
-                
-                                        #store numerical results
+                max_discontinuity = max(max(discontinuity.flatten()), max_discontinuity)
+                                  
+    
                 if STORE_NUMERICAL_RESULTS:
-                        processor.store_parameters_spline(estimator.B_coefficients, estimator.covariance,polynomial_degree, continuity_order)
+                        processor.store_parameters_spline(spline.B_coefficients, spline.cov,polynomial_degree, continuity_order)
                         processor.store_RMSE_spline(RMSE_error= training_rmse,
                                                     mean_relative_rmse= training_rmse_percentage,
                                                     mean_error= np.mean(y_estimated_training - train_data.loc[:,"Cm"].to_numpy()) ,
@@ -111,96 +115,218 @@ def perform_B_spline_identification(fitting_parameters: List[Tuple[Tuple[int,int
                                                     model_order= polynomial_degree, continuity_order= continuity_order, type_dataset="own_validation")
                         processor.store_RMSE_spline(RMSE_error= special_validation_rmse,
                                                     mean_relative_rmse= special_validation_rmse_percentage,
-                                                    mean_error=np.mean(y_estimated_validation_special - special_val_data.loc[:,"Cm"].to_numpy()) 
-                                                    ,model_order= polynomial_degree, continuity_order= continuity_order, type_dataset='special_validation')
+                                                    mean_error=special_mean_error,
+                                                    model_order= polynomial_degree, continuity_order= continuity_order, type_dataset='special_validation')
+                        
                 
-                if not ALLCOMBINATIONS and not SHOWPLOTS:
-                        break
-                if not SHOWPLOTS:continue  
-
-                #Plots
-                plt.close('all')
-                ax = Plot.plot_simplices(vertices,simplices,show_vertices=True, fignum= 1 )
-                Plot.overlay_scatter(ax,train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),
-                                     SimplexSpline.tsearchn(train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),vertices,simplices)[0])
-                Plot.set_labels_standard(ax)
-                plt.title('Training data simplex coverage')
                 
-                ax = Plot.plot_simplices(vertices,simplices,show_vertices=True, fignum= 2 )
-                Plot.overlay_scatter(ax,validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),
-                                     SimplexSpline.tsearchn(validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),vertices,simplices)[0])
-                Plot.set_labels_standard(ax)
-                plt.title('Validation data simplex coverage')
+                if SHOWPLOTS:
 
-                #make surface plots for the results
-                Plot.plot_3d_surface_with_point(train_data.loc[:,"alpha (rad)"]*rad2deg,train_data.loc[:, "beta (rad)"]*rad2deg,train_data.loc[:, "Cm"], fignum=3,
-                                                title= "True training data",
-                                                xlabel= r'$\alpha$ [deg] ',
-                                                ylabel= r'$\beta$ [deg] ',
-                                                zlabel= r"$C_m$ [-]")
-                Plot.plot_3d_surface_with_point(train_data.loc[:,"alpha (rad)"]*rad2deg,train_data.loc[:, "beta (rad)"]*rad2deg,y_estimated_training, fignum=4,
-                                                title= "Predicted training data",
-                                                xlabel= r'$\alpha$ [deg] ',
-                                                ylabel= r'$\beta$ [deg] ',
-                                                zlabel=r"$C_m$ [-]")
-                Plot.plot_3d_surface_with_point(validation_data.loc[:,"alpha (rad)"]*rad2deg,validation_data.loc[:, "beta (rad)"]*rad2deg,validation_data.loc[:, "Cm"], fignum=5,
-                                                title= "True own validation data",
-                                                xlabel= r'$\alpha$ [deg] ',
-                                                ylabel= r'$\beta$ [deg] ',
-                                                zlabel=r"$C_m$ [-]")
-                Plot.plot_3d_surface_with_point(validation_data.loc[:,"alpha (rad)"]*rad2deg,validation_data.loc[:, "beta (rad)"]*rad2deg,y_own_validation, fignum=6,
-                                                title= "Estimated own validation data",
-                                                xlabel= r'$\alpha$ [deg] ',
-                                                ylabel= r'$\beta$ [deg] ',
-                                                zlabel=r"$C_m$ [-]")
-
-                #make surface plots for the error
-                Plot.plot_3d_surface_with_point(train_data.loc[:,"alpha (rad)"]*rad2deg,
-                                                train_data.loc[:, "beta (rad)"]*rad2deg,
-                                                y_estimated_training-train_data.loc[:, "Cm"], fignum=7,
-                                                title= "Error training data",
-                                                xlabel= r'$\alpha$ [deg] ',
-                                                ylabel= r'$\beta$ [deg] ',
-                                                zlabel=r" $\epsilon$ [-]")
-                Plot.plot_3d_surface_with_point(special_val_data.loc[:,"alpha (rad)"]*rad2deg,
-                                                special_val_data.loc[:, "beta (rad)"]*rad2deg,
-                                                y_own_validation - validation_data.loc[:, "Cm"], fignum=8,
-                                                title= "Error own validation data",
-                                                xlabel= r'$\alpha$ [deg] ',
-                                                ylabel= r'$\beta$ [deg] ',
-                                                zlabel=r" $\epsilon$ [-]")
-
-                #make covariance surface plots 
-                B_coefficient_locations, B_names = SimplexPoly.location_B_coefficients(vertices,simplices,polynomial_degree,)
-                Plot.plot_3d_surface_with_point(B_coefficient_locations[:,0],B_coefficient_locations[:,1], estimator.variance,fignum=9,
-                                                title= f'Variance surface',
-                                                xlabel= r'$\alpha$ [deg] ',
-                                                ylabel= r'$\beta$ [deg] ',
-                                                zlabel=r" Var C_m [-]",
-                                                cmap= 'brg')
+                        #Plots
+                        plt.close('all')
+                        
                 
-                if not SPLINEVALDIATION:
-                        continue
-                
-                ##1d plots
-                Validation.SplineValidation.autocorrelation(y_estimated_training,0.95,fignum=10)
-                Validation.SplineValidation.B_coefficient_bounds(train_data.loc[:, "Cm"].to_numpy(),y_estimated_training, estimator.B_coefficients,
-                                                                degree= polynomial_degree,continuity_order= continuity_order,fignum=11)
-                Validation.SplineValidation.B_coefficient_variance_1dplot(estimator.variance,
-                                                                degree= polynomial_degree,continuity_order= continuity_order,fignum=12)
-                Validation.SplineValidation.residual_1d_plot(train_data.loc[:, "Cm"].to_numpy() -y_estimated_training,
-                                                                 degree= polynomial_degree,continuity_order= continuity_order,fignum=13)
-                
+                        # break 
+                        ax = Plot.plot_simplices(vertices,simplices,show_vertices=True, fignum= 1 )
+                        Plot.overlay_scatter(ax,train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),
+                                        spline.find_simplex(train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy()))
+                        Plot.set_labels_standard(ax)
+                        plt.title('Training data simplex coverage')
+                        
+                        ax = Plot.plot_simplices(vertices,simplices,show_vertices=True, fignum= 2 )
+                        Plot.overlay_scatter(ax,validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),
+                                        spline.find_simplex(validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy()))
+                        Plot.set_labels_standard(ax)
+                        plt.title('Validation data simplex coverage')
 
+                        #make surface plots for the results
+                        Plot.plot_3d_surface_with_point(train_data.loc[:,"alpha (rad)"],train_data.loc[:, "beta (rad)"],train_data.loc[:, "Cm"], fignum=3,
+                                                        title= "True training data",
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel= r"$C_m$ [-]")
+                        
+                        Plot.plot_3d_surface_with_point(train_data.loc[:,"alpha (rad)"],train_data.loc[:, "beta (rad)"],y_estimated_training, fignum=4,
+                                                        title= "Predicted training data",
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel=r"$C_m$ [-]")
+                        Plot.plot_3d_surface_with_point(validation_data.loc[:,"alpha (rad)"],validation_data.loc[:, "beta (rad)"],validation_data.loc[:, "Cm"], fignum=5,
+                                                        title= "True own validation data",
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel=r"$C_m$ [-]")
+                        Plot.plot_3d_surface_with_point(validation_data.loc[:,"alpha (rad)"],validation_data.loc[:, "beta (rad)"],y_own_validation, fignum=6,
+                                                        title= "Estimated own validation data",
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel=r"$C_m$ [-]")
+                        
+                        
+                        grid_points = make_dense_grid_plotting([-0.2,0.8],[-0.2,0.2], [30,30])
+                        
+                        within_simplex = spline.is_in(grid_points)
+                        grid_points = grid_points[within_simplex]
+                        
+                        
+                        Plot.plot_3d_surface_with_point(grid_points[:,0],grid_points[:,1], spline.eval(grid_points), 
+                                                        fignum=7,
+                                                        title= "Spline model",
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel=r"$C_m$ [-]")
+                        
+                        # Plot.plot_3d_surface_with_point(special_val_data.loc[:,"alpha (rad)"],special_val_data.loc[:, "beta (rad)"],special_val_data.loc[:, "Cm"], 
+                        #                                 fignum=7,
+                        #                                 title= "True special validation data",
+                        #                                 xlabel= r'$\alpha$ [rad] ',
+                        #                                 ylabel= r'$\beta$ [rad] ',
+                        #                                 zlabel=r"$C_m$ [-]")
+
+                        # Plot.plot_3d_surface_with_point(special_val_data.loc[:,"alpha (rad)"],special_val_data.loc[:, "beta (rad)"],y_estimated_validation_special, 
+                        #                                 fignum=8,
+                        #                                 title= "Estimated special validation data",
+                        #                                 xlabel= r'$\alpha$ [rad] ',
+                        #                                 ylabel= r'$\beta$ [rad] ',
+                        #                                 zlabel=r"$C_m$ [-]")
+                        
+                        fig, ax = Plot.plot_result_tricontourf(spline.location_b_coefficients_cartesian[:,0],
+                                                        spline.location_b_coefficients_cartesian[:,1],
+                                                        np.sqrt(np.diag(spline.cov)),fignum=8,
+                                                        title = r'$C_m$ spline model std surface',
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel=r" std ($C_m$) [-]",
+                                                        levels  = 60
+                                                        )
+                        Plot.plot_simplices(vertices= spline.tri.vertices,simplices = spline.tri.simplices,ax = ax)
+                        
+
+                        #make surface plots for the error
+                        storage_location = processor.get_storage_location_spline(polynomial_degree, continuity_order)
+                        Plot.plot_3d_surface_with_point(train_data.loc[:,"alpha (rad)"],
+                                                        train_data.loc[:, "beta (rad)"],
+                                                        y_estimated_training-train_data.loc[:, "Cm"], fignum=9,
+                                                        title= "Error training data",
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel=r" $\epsilon$ [-]")
+                        
+                        plt.savefig(os.path.join(storage_location, 'training_error.pdf'))
+                        
+                        Plot.plot_3d_surface_with_point(validation_data.loc[:,"alpha (rad)"],
+                                                        validation_data.loc[:, "beta (rad)"],
+                                                        y_own_validation - validation_data.loc[:, "Cm"], fignum=10,
+                                                        title= "Error own validation data",
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel=r" $\epsilon$ [-]")
+                        plt.savefig(os.path.join(storage_location, 'validation_error.pdf'))
+
+                        Plot.plot_3d_surface_with_point(special_val_data.loc[:,"alpha (rad)"],
+                                                        special_val_data.loc[:, "beta (rad)"],
+                                                        y_estimated_validation_special - special_val_data.loc[:, "Cm"], fignum=11,
+                                                        title= "Error special validation data",
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel=r" $\epsilon$ [-]")
+                        plt.savefig(os.path.join(storage_location, 'special_validation_error.pdf'))
+
+                        
+                        
+                        
+
+                        #make covariance surface plots 
+                        Plot.plot_3d_surface_with_point(spline.location_b_coefficients_cartesian[:,0],
+                                                        spline.location_b_coefficients_cartesian[:,1],
+                                                        np.sqrt(np.diag(spline.cov)),fignum=12,
+                                                        # title= f'Variance surface',
+                                                        xlabel= r'$\alpha$ [rad] ',
+                                                        ylabel= r'$\beta$ [rad] ',
+                                                        zlabel=r" std ($C_m$) [-]",
+                                                        # cmap= 'brg',
+                                                        colorbar= True
+                                                        )
+                        
+                        plt.savefig(os.path.join(storage_location, 'cov_surface.pdf'))
+
+                        
+                        ax = Plot.plot_simplices(vertices,simplices,show_vertices=True, fignum= 13 )
+                        Plot.set_labels_standard(ax)
+                        plt.savefig(os.path.join(storage_location,'triangulation.pdf'))
+                        Plot.plot_H_matrix(spline.H, fignum=14,
+                                        title= f'Spline H matrix, poly degree {polynomial_degree}, cont. order {continuity_order}')
+        
+                if SPLINEVALDIATION:
+                
+                        ##1d plots
+                        final_fignum =  Validation.SplineValidation.auto_correlation_distinct_simplices(y_estimated_training - train_data.loc[:, 'Cm'].to_numpy(),
+                                                                                        spline.find_simplex(train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy()),
+                                                                                        spline.tri.simplices,
+                                                                                        confidence_bounds=0.95,fignum=15)
+                        
+                        
+                        auto_corr_saving_path = os.path.join(storage_location,'training_autocorrelation')
+                        if not os.path.exists(auto_corr_saving_path):
+                                os.makedirs(auto_corr_saving_path)
+                        
+                        for num in range(15, final_fignum + 1):
+                                ax= plt.figure(num).axes[0]
+                                
+                                title = ax.get_title().replace(" ", "-").replace("-", "")
+                                
+                                plt.savefig(os.path.join(storage_location,auto_corr_saving_path, f"autocorr_{title}.pdf"))
+                                plt.clf()
+                        
+                        
+                        final_fignum =  Validation.SplineValidation.auto_correlation_distinct_simplices(y_own_validation - validation_data.loc[:, 'Cm'].to_numpy(),
+                                                                                        spline.find_simplex(validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy()),
+                                                                                        spline.tri.simplices,
+                                                                                        confidence_bounds=0.95,fignum=15, correction=True)
+                        
+                        auto_corr_saving_path = os.path.join(storage_location,'validation_autocorrelation')
+                        if not os.path.exists(auto_corr_saving_path):
+                                os.makedirs(auto_corr_saving_path)
+                        
+                        for num in range(15, final_fignum + 1):
+                                ax= plt.figure(num).axes[0]
+                                
+                                title = ax.get_title().replace(" ", "-").replace("-", "")
+                                
+                                plt.savefig(os.path.join(storage_location,auto_corr_saving_path, f"autocorr_{title}.pdf"))
+                        
+                                
+                        
+                        Validation.SplineValidation.B_coefficient_bounds(y_estimated_training, spline.B_coefficients,
+                                                                        degree= polynomial_degree,continuity_order= continuity_order,fignum=30)
+                        plt.savefig(os.path.join(storage_location,"b_coef_bounds_plot.pdf"))
+                        Validation.SplineValidation.B_coefficient_variance_1dplot(np.diag(spline.cov),
+                                                                        degree= polynomial_degree,continuity_order= continuity_order,fignum=31)
+                        Validation.SplineValidation.residual_1d_plot(train_data.loc[:, "Cm"].to_numpy() -y_estimated_training,
+                                                                        degree= polynomial_degree,continuity_order= continuity_order,fignum=32,
+                                                                        )
+                
+                        Validation.SplineValidation.correlation_matrix(spline.cov)
                 
                  #break if only want to do one
                 
                 if not ALLCOMBINATIONS:
                         break
-        return
+        
+        
+        if len(no_continuity) == 0: 
+                print(f"All combinations passed the continuity tests with tolerance: {tol:.2e} and maximum discontinuity: {max_discontinuity:.2e}")
+        else:
+                print("\nCombinations that did not satisfy continuity:")
+        for no_cont in no_continuity:
+                print(f"Nx: {no_cont[0]}, Ny: {no_cont[1]}, polynomial degree: {no_cont[2]}, continuity order: {no_cont[3]}, discontinuity: {no_cont[4]:.2e}")
+        
+        return 
+
+
+
 
 def get_rmse_data_from_grid(local_path:str, processor: DataProccesser) -> Dict:
-        
         results = {}
         
         for model_order in os.listdir(local_path):
@@ -212,38 +338,109 @@ def get_rmse_data_from_grid(local_path:str, processor: DataProccesser) -> Dict:
                                                       mod_order, 
                                                       cont_order)
                         results[(mod_order, cont_order)] = {
-                            "own_validation_error": own_validation_error['RMSE_error'],       
-                            "special_validation_error": special_validation_error['RMSE_error'],
-                            "training_error": training_error['RMSE_error']
+                            "own_validation_error": own_validation_error['RMSE'],       
+                            "special_validation_error": special_validation_error['RMSE'],
+                            "training_error": training_error['RMSE']
                         }
         return results
 
-if __name__ == "__main__":
-        #parameters
-        ignore_time= 6 #ignore some time at start cuz IEKF hasn't converged
-        training_percentage = 0.5
-        training_sections = [4,6]
+def sensitivity_analysis(processor: DataProccesser, Plot: Plotter):
+        # Model order vs continuity orders
+        grids = os.listdir(processor.results_location)
+        rmse_results = {}
+        for grid in grids:
+                
+                local_path = os.path.join(processor.results_location,grid)
 
-        Nxs = [1,2,2]
-        Nys = [1,1,2]
-        polynomial_degrees = list(range(1,10)) 
-        continuity_orders = [0,1,2]
+                rmse_results[grid] = get_rmse_data_from_grid(local_path, processor= processor)
         
-        AoAlims_rad = [-0.2,0.8]
-        sideslip_lims_rad = [-0.2,0.2]  
+        for i,grid in enumerate(rmse_results.keys()):
+                plotting_list = []
+                
+                best_comb =  {'value': np.inf, 'poly_order': -1, 'continuity_order': -1}
+                
+                for poly_order, continuity_order in list(rmse_results[grid].keys()):
+                        
+                        validation_criteria = 'own_validation_error'
+                        
+                        rmse_validation = rmse_results[grid][(poly_order, continuity_order)]
+                        plotting_list.extend( [(poly_order, continuity_order, rmse_validation['own_validation_error'],
+                                                rmse_validation['training_error'], rmse_validation['special_validation_error'])] )
+                        
+                        if rmse_validation[validation_criteria] < best_comb['value']:
+                                best_comb['value'] = round(rmse_validation[validation_criteria],5)
+                                best_comb['poly_order'] = poly_order
+                                best_comb['continuity_order'] = continuity_order
+                
+                rmse_results[grid]['best_comb'] = (best_comb['poly_order'], best_comb['continuity_order'], best_comb['value'])  
+                
+                plotting_array = np.array(plotting_list)
+                plotting_array = plotting_array.reshape(-1,5)
+                
+                
+                
+                Plot.plot_3d_surface_with_point(plotting_array[:,0],plotting_array[:,1],plotting_array[:,2],
+                                        fignum=40+3*i,
+                                        title= f'Own validation RMSE for grid {grid} ',
+                                        xlabel='Polynomial order',
+                                        ylabel='Continuity order',
+                                        zlabel='RMSE', zlims= [0,0.02])
+                Plot.plot_3d_surface_with_point(plotting_array[:,0],plotting_array[:,1],plotting_array[:,3],
+                                        fignum=41+3*i,
+                                        xlabel='Polynomial order',
+                                        ylabel='Continuity order',
+                                        zlabel='RMSE',
+                                        title= f'Training RMSE for grid {grid} ',zlims= [0,0.02])
+                Plot.plot_3d_surface_with_point(plotting_array[:,0],plotting_array[:,1],plotting_array[:,4],
+                                        fignum=42+3*i,
+                                        xlabel='Polynomial order',
+                                        ylabel='Continuity order',
+                                        zlabel='RMSE',
+                                        title= f'Special validation RMSE for grid {grid}',
+                                        zlims= [0,0.02])
+                
+
+        
+        # gridsize vs model order
+        
+        print("\nBest combinations per grid:")
+        for grid in rmse_results.keys():
+                print(f"Grid {grid}: {rmse_results[grid]['best_comb']}")
+
+
+if __name__ == "__main__":
         
         # Boolean switches
         RUNSPLINES = True
         ALLCOMBINATIONS = True
-        SHOWPLOTS = False
-        STOREPLOTS = False
+        SHOWPLOTS = True
         STORE_NUMERICAL_RESULTS = True
         SPLINEVALDIATION = True
+        SENSITIVYANALYSIS = False
         
         
+        #parameters
+        Nxs = [1,2,2,3,3,3]
+        Nys = [1,1,2,2,3,1]
+        polynomial_degrees = list(range(1,8)) 
+        continuity_orders = [0,1,2]
+        
+        # comment out when running wanting to run all the parameters
+        # this is the selected model
+        Nxs = [3]
+        Nys = [2]
+        polynomial_degrees = [4]
+        continuity_orders = [1]
+
         # figure counter
         #constants
         sampling_frequency = 100
+        ignore_time= 6 #ignore some time at start cuz IEKF hasn't converged
+        training_percentage = 0.5
+        training_sections = [4,6]
+
+        AoAlims_rad = [-0.18,0.76]
+        sideslip_lims_rad = [-0.2,0.2]  
         
         #initialize utility classes    
         processor = DataProccesser('results3')
@@ -253,7 +450,7 @@ if __name__ == "__main__":
         #process data
         KF_filtered_data = loader.load_KF_Data()
         
-        # Type annotations to help prevent typos
+        # Type annotations to help prevent typo
         train_data: pd.DataFrame 
         validation_data: pd.DataFrame
         special_val_data: pd.DataFrame
@@ -264,11 +461,6 @@ if __name__ == "__main__":
                                                             training_segments= training_sections)
         special_val_data = loader.load_validation_data()
 
-
-
-                
-        
-        
         #Iterate over all wanted parameters and store the results 
         fitting_parameters = make_combinations_of_settings(Nxs,Nys,polynomial_degrees,continuity_orders)
         
@@ -283,57 +475,9 @@ if __name__ == "__main__":
                                                 ALLCOMBINATIONS,
                                                 SHOWPLOTS,
                                                 SPLINEVALDIATION),
-                 
-        
 
+        # sensitivy analysis, triangulation, model degree and continuity order
+        if SENSITIVYANALYSIS:
+                sensitivity_analysis(processor, Plot)
         
-        
-        # Model order vs continuity order
-        
-       
-        
-        grids = os.listdir(processor.results_location)
-        rmse_results = {}
-        for grid in grids:
-                grid_result_rmse = {}
-                
-                local_path = os.path.join(processor.results_location,grid)
-
-                rmse_results[grid] = get_rmse_data_from_grid(local_path, processor= processor)
-        
-        for i,grid in enumerate(rmse_results.keys()):
-                plotting_list = []
-                for poly_order, continuity_order in list(rmse_results[grid].keys()):
-                        
-                        rmse_validation = rmse_results[grid][(poly_order, continuity_order)]
-                        plotting_list.extend( [(poly_order, continuity_order, rmse_validation['own_validation_error'],
-                                                rmse_validation['training_error'], rmse_validation['special_validation_error'])] )
-                        
-                plotting_array = np.array(plotting_list)
-                plotting_array = plotting_array.reshape(-1,5)
-                
-                Plot.plot_3d_surface_with_point(plotting_array[:,0],plotting_array[:,1],plotting_array[:,2],
-                                        fignum=20+3*i,
-                                        title= f'Own validation RMSE for grid {grid} ',
-                                        xlabel='Polynomial order',
-                                        ylabel='Continuity order',
-                                        zlabel='RMSE')
-                Plot.plot_3d_surface_with_point(plotting_array[:,0],plotting_array[:,1],plotting_array[:,3],
-                                        fignum=21+3*i,
-                                        xlabel='Polynomial order',
-                                        ylabel='Continuity order',
-                                        zlabel='RMSE',
-                                        title= f'Training RMSE for grid {grid} ')
-                Plot.plot_3d_surface_with_point(plotting_array[:,0],plotting_array[:,1],plotting_array[:,4],
-                                        fignum=22+3*i,
-                                        xlabel='Polynomial order',
-                                        ylabel='Continuity order',
-                                        zlabel='RMSE',
-                                        title= f'Special validation RMSE for grid {grid} ')
-                
-
-        
-        # gridsize vs model order
-        
-                
         plt.show()

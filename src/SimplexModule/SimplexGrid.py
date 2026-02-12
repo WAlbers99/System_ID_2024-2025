@@ -1,4 +1,3 @@
-from itertools import combinations
 import numpy as np
 
 def make_grid_origin(Lx, Ly, Nx, Ny):
@@ -14,9 +13,6 @@ def make_grid_origin(Lx, Ly, Nx, Ny):
     Returns:
     - vertices (ndarray): shape ((Nx+1)*(Ny+1), 2), each row is (x, y)
     """
-    dx = Lx / Nx
-    dy = Ly / Ny
-
     x = np.linspace(0, Lx, Nx + 1)
     y = np.linspace(0, Ly, Ny + 1)
     xx, yy = np.meshgrid(x, y)  # shape: (Ny+1, Nx+1)
@@ -24,7 +20,7 @@ def make_grid_origin(Lx, Ly, Nx, Ny):
     vertices = np.column_stack((xx.ravel(), yy.ravel()))
     return vertices
 
-def make_grid(mins:list, maxs:list, N_intervals:list):
+def make_grid_adapted(mins:list, maxs:list, N_intervals:list):
     """
     Generate a 2D grid of vertices over a rectangle of size Lx x Ly.
 
@@ -41,6 +37,18 @@ def make_grid(mins:list, maxs:list, N_intervals:list):
     y = np.linspace(mins[1], maxs[1], N_intervals[1] + 1)
     xx, yy = np.meshgrid(x, y)  # shape: (Ny+1, Nx+1)
 
+    
+    
+    if N_intervals[0] > 1 and N_intervals[1] > 1:
+        
+        xx[-1,-1] = 0.72
+        xx[0,-1] = 0.72
+        
+        yy[-1,-1] = 0.12
+        yy[0,-1] = -0.12
+        
+        
+    
     vertices = np.column_stack((xx.ravel(), yy.ravel()))
     return vertices
 
@@ -74,28 +82,37 @@ def triangulate_grid(Nx, Ny):
 
     return np.array(triangles)
 
-def find_adjacent_simplices(simplices):
-    #TODO: relatively slow function so if needed speed up
-    """
-    Find indices of rows (simplices) in the input array that share exactly m-1 entries.
+def triangulate_grid_center(Nx, Ny, vertices):
+    simplices = []
+
     
-    Parameters:
-        arr (np.ndarray): An (N x m) array where each row is a simplex.
-        
-    Returns:
-        List of tuples: Each tuple contains a pair of indices of adjacent simplices.
-    """
-    N, m = simplices.shape
-    # Convert each simplex row to a set for easy comparison
-    simplex_sets = [set(row) for row in simplices]
+    for j in range(Ny):
+        for i in range(Nx):
+            # Index of bottom-left vertex in the (i,j) cell
+            v0 = j * (Nx + 1) + i
+            v1 = v0 + 1
+            v2 = v0 + (Nx + 1)
+            v3 = v2 + 1
+
+            #Need to order the simplices with ascending vertices
+            # make sure that the triangles are pointing towards the center.
+            if vertices[v3][0] > 0.4 and vertices[v1][1] < 0:
+                simplices.append([v0,v1,v2])
+                simplices.append([v1,v2,v3])
+                
+                
+            elif vertices[v2][0] < 0 and vertices[v2][1] > 0:
+                simplices.append([v0,v1,v2])
+                simplices.append([v1,v2,v3])
+            else:
+                # First triangle (v0, v1, v2)
+                simplices.append([v0, v2, v3])
+                # Second triangle (v1,v2 ,v3)
+                simplices.append([v0,v1,v3])
+    return simplices
     
-    adjacent_pairs = []
-    for i, j in combinations(range(N), 2):
-        # Check if simplices share exactly m-1 vertices
-        if len(simplex_sets[i].intersection(simplex_sets[j])) == m - 1:
-            adjacent_pairs.append((i, j))
     
-    return np.array(adjacent_pairs)
+
 
 def find_simplex_edge(simplex1_idx:np.ndarray, simplex2_idx:np.ndarray) -> tuple:
     """
@@ -173,73 +190,13 @@ def triangulate_grid_type_ii(Nx, Ny):
 
     return np.array(triangles)
 
+def make_dense_grid_plotting(xlims:list, ylims:list, N_intervals:list):
+    x = np.linspace(xlims[0], xlims[1], N_intervals[0] + 1)
+    y = np.linspace(ylims[0], ylims[1], N_intervals[1] + 1)
+    xx, yy = np.meshgrid(x, y)  # shape: (Ny+1, Nx+1)
+    return np.column_stack([xx.flatten(), yy.flatten()])
+
 
 if __name__ == "__main__":
-    
-    # Example usage
-    Lx, Ly = 4.0, 3.0
-    Nx, Ny = 1, 1
-
-    vertices = make_grid_origin(Lx, Ly, Nx, Ny)
-    print("Vertices:\n", vertices)
-
-    simplices = triangulate_grid(Nx, Ny)
-    print("Simplices:\n", simplices)
-
-    adjacent_simplices = find_adjacent_simplices(simplices)
-    print("Adjacent Simplices:\n", adjacent_simplices)
-
-    # Example of finding shared edge between two simplices
-    simplex1_idx = simplices[0]
-    simplex2_idx = simplices[1]
-    shared_edge = find_simplex_edge(simplex1_idx, simplex2_idx)
-    print("Shared edge between simplex 0 and 1:", shared_edge)
-    
-    
-    f = lambda x: x[:,0]**2 + x[:,1]**2
-    
-    
-    
-    dx = 1e-1
-    tol = 1e-3
-    
-    # get the shared edge vertices
-    shared_vertices = vertices[list(shared_edge)]
-
-    # find the line through the shared edge and the line in normal direction
-    theta = np.linalg.lstsq(np.column_stack([np.ones(shared_vertices.shape[0]), shared_vertices[:,0]]),shared_vertices[:,1],rcond=None)[0]    
-    normal_direction_boundary = np.array([-theta[1],1])
-    normal_direction_boundary = normal_direction_boundary/np.linalg.norm(normal_direction_boundary)
-    
-    # get a random point on the boundary
-    x = np.random.uniform(*shared_vertices[:,0])
-    y = theta[0] + theta[1]*x
-    boundary_point = np.array([x,y])
-    
-    N_points_eval = 3
-    left_eval_points =  np.array([boundary_point - i * dx * normal_direction_boundary for i in range(1,N_points_eval+1)])
-    right_eval_points = np.array([boundary_point + i * dx * normal_direction_boundary for i in range(1,N_points_eval+1)])
-    
-    left_point =  boundary_point + dx*normal_direction_boundary
-    right_point = boundary_point - dx*normal_direction_boundary
-    
-    f_left = f(left_eval_points)
-    f_right = f(right_eval_points)
-    
-    
-    def first_order_derivative(y1, y2, y3, dx):
-        return (3* y1 - 4 * y2 + y3) / (2 * dx)
-    
-    def second_order_derivative(y1, y2, y3, dx):
-        return (y1 - 2 * y2 + y3) / (dx ** 2)
-    
-    
-    fprime_left = first_order_derivative(f_left[0], f_left[1], f_left[2], dx)
-    fprime_right = first_order_derivative(f_right[0], f_right[1], f_right[2], dx)
-    fprime2_left = second_order_derivative(f_left[0], f_left[1], f_left[2], dx)
-    fprime2_right = second_order_derivative(f_right[0], f_right[1], f_right[2], dx)
-    
-    print("First derivative left:", fprime_left)
-    print("First derivative right:", fprime_right)
-    print("Second derivative left:", fprime2_left)
-    print("Second derivative right:", fprime2_right)
+    make_dense_grid_plotting([-0.2,0.8],[-0.2,0.2], [100,100])
+    pass
