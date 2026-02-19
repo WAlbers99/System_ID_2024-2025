@@ -1,18 +1,29 @@
 import numpy as np
-
+from numpy.typing import NDArray
 class LSE:
     
-    def __init__(self,state_data:np.ndarray, measurement_data: np.ndarray,model_order, A_matrix = None):
-        """ Initialize LSE 
+    def __init__(self,state_data:NDArray, measurement_data: NDArray,model_order: int, A_matrix = None):
+        """
+        Initialize the Least Squares Estimator.
         
-        N is the number of datapoint
-        p is number of states on which the LSE depends
-        q is the number of measurement states
+        Parameters
+        ----------
+        state_data : np.ndarray
+            Input state data matrix of shape (N, p) where N is the number of datapoints
+            and p is the number of input states.
+        measurement_data : np.ndarray
+            Measurement output data of shape (N, q) where N is the number of datapoints
+            and q is the number of measurement outputs.
+        model_order : int
+            Order of the model for basis function generation.
+        A_matrix : np.ndarray, optional
+            Pre-computed regression matrix. If None, it must be generated using
+            generate_regression_matrix(). Defaults to None.
         
-        Args:
-            measurement (np.ndarray): The measurement data (y), must be of  (N x q)
-            datapoints (np.ndarray): Input data points (x), must be of form (N x p)
-            A_matrix (_type_, optional): Regression matrix. Defaults to None.
+        Raises
+        ------
+        AssertionError
+            If state_data and measurement_data have different numbers of datapoints.
         """
 
         #initialize datapoints 
@@ -31,20 +42,24 @@ class LSE:
         self.k = None #number of regressor terms
         self.theta = None #parameter coefficient
         self.parameter_names = None 
-        self.predict_func = None #make function that predicts cm based on data
+        self.generate_basis_func = None # function that generates the basis functions for the LSE
 
     def train(self, P: callable):
-        """ Train an Ordinary Least square estimator
-
-        Args:
-            P (callable): Function with input x which returns the basis functions in a tuple
-            i.e 1,x1,x2, x1^2 
-
-        Returns:
-            self.theta: the parameters of the Least square estimator
-            self.P: Parameter Covariance matrix
         """
-        self.predict_func = P
+        Train the Ordinary Least Squares estimator.
+        
+        Parameters
+        ----------
+        P : callable
+            Basis function generator that takes (state_vector, model_order) and returns
+            a tuple of basis functions (e.g., 1, x1, x2, x1^2).
+        
+        Returns
+        -------
+        tuple
+            (self.theta, self.P) - coefficients and parameter covariance matrix.
+        """
+        self.generate_basis_func = P
         self.generate_regression_matrix(X = self.X,f = P)
         self.estimate_parameters()
         self.calculate_parameter_covariance_matrix()
@@ -52,33 +67,77 @@ class LSE:
         return self.theta , self.P
         
     def estimate_parameters(self):
-       #Confirm everyting is implemeted before estimating parametes
-       if self.A is None: 
-           raise NotImplementedError(f"Regression matrix is not implemeted, Initialize it or use the generate_regression_matrix method")
-       assert(np.shape(self.A)[0] == np.shape(self.Y)[0]) 
-       
-       
-       self.theta = np.linalg.inv(self.A.T @ self.A) @ self.A.T @ self.Y
-       self.finished = True 
+        """
+        Estimate the parameters using the least squares method.
+        
+        Calculates theta = (A^T A)^-1 A^T y where A is the regression matrix
+        and y is the measurement data.
+        
+        Raises
+        ------
+        NotImplementedError
+            If the regression matrix has not been initialized.
+        AssertionError
+            If the regression matrix dimensions do not match the measurement data.
+        """
+        #Confirm everyting is implemeted before estimating parametes
+        if self.A is None: 
+            raise NotImplementedError(f"Regression matrix is not implemeted, Initialize it or use the generate_regression_matrix method")
+        assert(np.shape(self.A)[0] == np.shape(self.Y)[0]) 
+
+
+        self.theta = np.linalg.inv(self.A.T @ self.A) @ self.A.T @ self.Y
+        self.finished = True 
        
          
     def get_parameter_covariance_matrix(self):
+        """
+        Retrieve the parameter covariance matrix.
+        
+        Returns
+        -------
+        np.ndarray
+            Covariance matrix of the estimated parameters.
+        
+        Raises
+        ------
+        AssertionError
+            If parameters have not been estimated or covariance matrix not computed.
+        """
         assert(self.finished == True) #Parameters are not yet estimated
         assert(self.P is not None) #covariance matrix not yet estimated
 
         return self.P
     
     def get_parameters(self):
+        """
+        Retrieve the estimated parameters.
+        
+        Returns
+        -------
+        np.ndarray
+            Parameter coefficient vector theta.
+        
+        Raises
+        ------
+        AssertionError
+            If parameters have not been estimated yet.
+        """
         assert(self.finished == True) #Parameters are not yet estimated
         return self.theta
             
-    def generate_regression_matrix(self,X:np.ndarray, f:callable, parameter_names: list[str] = None):
-        """_summary_
-
-        Args:
-            X (np.ndarray): State data matrix
-            f (callable): Function that generates basisfunction for regression
-            parameter_names (list[str], optional): _description_. Defaults to None.
+    def generate_regression_matrix(self,X:NDArray, f:callable, parameter_names: list[str] = None):
+        """
+        Generate the regression matrix from state data and basis functions.
+        
+        Parameters
+        ----------
+        X : np.ndarray
+            State data matrix of shape (N, p).
+        f : callable
+            Basis function that takes (state_vector, model_order) and returns basis functions.
+        parameter_names : list[str], optional
+            Names of the parameters for debugging purposes. Defaults to None.
         """
         
         #Set names for parameters for easier debugging 
@@ -96,10 +155,34 @@ class LSE:
         
     
     def calculate_training_error(self):
+        """
+        Calculate the training error residuals.
+        
+        Returns
+        -------
+        np.ndarray
+            Residual errors (y - y_predicted).
+        
+        Raises
+        ------
+        AssertionError
+            If parameters have not been estimated yet.
+        """
         assert(self.finished == True) #Parameters are not yet estimated
         return self.Y - self.A @ self.theta
             
     def calculate_parameter_covariance_matrix(self):
+        """
+        Calculate the covariance matrix of the parameter estimates.
+        
+        Uses the residual variance and the regression matrix to compute
+        P = (A^T A)^-1 * residual_variance.
+        
+        Raises
+        ------
+        AssertionError
+            If parameters have not been estimated or if diagonal terms are not positive.
+        """
         assert(self.finished == True) #Parameters are not yet estimated
         error = self.calculate_training_error()
         
@@ -110,51 +193,29 @@ class LSE:
         # the diagonal terms must be positive 
         assert(np.all(np.diag(self.P) > 0))
     
-    def predict(self,x: np.ndarray) -> np.ndarray:
-        """Predict 
-
-        Args:
-            x (np.ndarray): Array with input of the model. 
-                Dimension are (N_predict, p) where p is the number of states for LSE
-
-        Returns:
-            y_predict (np.ndarray): returns predicted value based on input _
+    def predict(self,x: NDArray) -> NDArray:
+        """
+        Predict output values for new input data.
+        
+        Parameters
+        ----------
+        x : np.ndarray
+            Input state data of shape (N_predict, p) where p is the number of input states.
+        
+        Returns
+        -------
+        np.ndarray
+            Predicted output values of shape (N_predict, q).
+        
+        Raises
+        ------
+        AssertionError
+            If parameters have not been estimated yet.
         """
         assert(self.finished == True) #Parameters are not yet estimated
         self.N = np.shape(x)[0]
-        self.generate_regression_matrix(X= x, f = self.predict_func)
+        self.generate_regression_matrix(X= x, f = self.generate_basis_func)
         return self.A @ self.theta
     
     
         
-        
-if __name__ == "__main__":
-    
-    def f(x):
-        x1, x2 = x[0],  x[1]
-    
-        return 1,x1,x2#, x1*x2
-    
-    
-    dN = 5
-    
-    x = np.zeros((25,2))
-    y = np.zeros((25,1))
-    for i in range(25):
-        x1 = i % dN 
-        x2 = np.floor(i *5 /25 )
-        x[i,:] = [x1,x2]
-        y[i] = 4+3.2*x1   - 1.1 * x2 + 0.1*np.random.randn()
-        
-    #x = np.array([[2,1,2,3,4,5,6,4],
-    #              [2,3,4,5,6,7,8,9]]).T
-    #y = np.array( [5,5,4,6,7,8,9,1]).T
-    
-    estimator = LSE(x,y)
-    print(estimator.train(f))
-    #estimator.generate_regression_matrix(f)
-    #estimator.estimate_parameters()
-    #estimator.calculate_parameter_covariance_matrix()
-    #print(estimator.get_parameters())
-    #print(estimator.get_parameter_covariance_matrix())
-    

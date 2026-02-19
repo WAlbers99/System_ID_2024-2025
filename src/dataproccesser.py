@@ -18,21 +18,16 @@ class DataProccesser:
         data = data.iloc[start_index:,:]
         #remove the glitched data       
         clean_data = self.clean_data_crude(data)
-        
-        
-
         clean_data = self.break_dataset_on_glitches(clean_data)
-
         clean_data.reset_index(drop = True, inplace = True)
         
-    
         #split up dataset in the training and validation set
         training_set, validation_set = self.split_by_segments(clean_data,training_segments)[:]
         
         n_training_set = training_set.shape[0]
         n_validation_set = validation_set.shape[0]
         n_datapoints =  n_training_set + n_validation_set
-        print(n_training_set / n_datapoints)
+        print(f"Training set contains {(n_training_set / n_datapoints * 100):.2f} % of the total data")
         # training set should be at max 50 % of the data
         assert(n_training_set / n_datapoints <training_percentage)
         
@@ -101,16 +96,7 @@ class DataProccesser:
         
         return good_segments
     
-    def break_up_dataset(self, data: pd.DataFrame,training_percentage):
-        
-        #train_data = data.iloc[1::2]   # Odd indices: 1, 3, 5, ...
-        #val_data = data.iloc[0::2]     # Even indices: 0, 2, 4, ...
 
-        train_data = data.sample(frac=training_percentage)
-        val_data = data.drop(train_data.index)
-        
-        return train_data, val_data
-    
     def split_by_segments(self, data: pd.DataFrame, train_segments: list):
         """
         Splits the data into training and test sets based on segment indices.
@@ -180,8 +166,21 @@ class DataProccesser:
         
         directory_path = self.get_storage_location(model_order)
       
-        np.savetxt(os.path.join(directory_path,settype + ".csv"),
-        np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100),mean_data, mean_error]),delimiter=",")
+        # np.savetxt(os.path.join(directory_path,settype + ".csv"),
+        # np.array([RMSE_error, np.abs(RMSE_error / mean_data * 100),mean_data, mean_error]),delimiter=",")
+        
+        results = {
+            "RMSE_error": float(RMSE_error),
+            "RMSE_percentage": float(np.abs(RMSE_error / mean_data * 100)),
+            "mean_data": float(mean_data),
+            "mean_error": float(mean_error),
+            }
+        
+        file_path = os.path.join(directory_path, f"{settype}.json")
+
+        with open(file_path, "w") as f:
+            json.dump(results, f)
+        
         
     def store_RMSE_spline(self, RMSE_error: float, mean_error: float, mean_relative_rmse: float, model_order: int, continuity_order: int, type_dataset: str):
         
@@ -197,13 +196,27 @@ class DataProccesser:
             json.dump(data, f)
 
     def load_results(self, path: str, model_order: int):
-        
-        directory_path = os.path.join(path, f'modelorder_{model_order}')
-        theta = pd.read_csv(os.path.join(directory_path,'theta.csv'),header= None)
-        covariance = pd.read_csv(os.path.join(directory_path,'covariance.csv'),header= None)
-        own_validation = np.loadtxt(os.path.join(directory_path,'own_validation.csv'),delimiter=",")
-        special_validation = np.loadtxt(os.path.join(directory_path,'special_validation.csv'),delimiter=",")
-        training_error = np.loadtxt(os.path.join(directory_path,'training_data.csv'),delimiter=",")
+
+        directory_path = os.path.join(path, f"modelorder_{model_order}")
+
+        theta = pd.read_csv(os.path.join(directory_path, "theta.csv"), header=None)
+        covariance = pd.read_csv(os.path.join(directory_path, "covariance.csv"), header=None)
+
+        # helper function to load json and convert back to old array format
+        def load_error_json(filename):
+            with open(os.path.join(directory_path, filename), "r") as f:
+                data = json.load(f)
+
+            return np.array([
+                data["RMSE_error"],
+                data["RMSE_percentage"],
+                data["mean_data"],
+                data["mean_error"]
+            ])
+
+        own_validation = load_error_json("own_validation.json")
+        special_validation = load_error_json("special_validation.json")
+        training_error = load_error_json("training_data.json")
 
         return theta, covariance, own_validation, special_validation, training_error
     

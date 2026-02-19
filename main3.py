@@ -1,5 +1,5 @@
-from src.SimplexModule import SimplexGrid, Vertex, Spline, Triangulation, Simplex
-from src.SimplexModule.SimplexGrid import make_dense_grid_plotting
+from src.SimplexModule import Vertex, Spline, Triangulation, Simplex, grid
+from src.SimplexModule.grid import make_dense_grid_plotting
 from src.SimplexModule.Solver import nullspace_solver
 from src import Plotter,Loader , DataProccesser, Validation
 from src.Validation import rmse, relative_rmse
@@ -25,7 +25,6 @@ def perform_B_spline_identification(fitting_parameters: List[Tuple[Tuple[int,int
                                     train_data: pd.DataFrame, validation_data: pd.DataFrame, special_val_data: pd.DataFrame,
                                     AoAlims_rad: list[float], sideslip_lims_rad: list[float], STORE_NUMERICAL_RESULTS: bool,
                                     ALLCOMBINATIONS: bool, SHOWPLOTS: bool, SPLINEVALDIATION: bool):        
-        rad2deg = np.degrees(1)
 
         no_continuity = []
         max_discontinuity = 0
@@ -38,10 +37,10 @@ def perform_B_spline_identification(fitting_parameters: List[Tuple[Tuple[int,int
                 processor = DataProccesser(results_location)
                 
                 #first make standard rectangular grid
-                vertices = SimplexGrid.make_grid_adapted(mins=[AoAlims_rad[0],sideslip_lims_rad[0]],
+                vertices = grid.make_grid_adapted(mins=[AoAlims_rad[0],sideslip_lims_rad[0]],
                                      maxs= [AoAlims_rad[1],sideslip_lims_rad[1]],
                                      N_intervals= [Nx,Ny])
-                simplices = SimplexGrid.triangulate_grid_center(Nx,Ny,vertices)
+                simplices = grid.triangulate_grid_center(Nx,Ny,vertices)
 
                 
                 # make the instance of the vertices, simplices and the triangulation
@@ -54,7 +53,11 @@ def perform_B_spline_identification(fitting_parameters: List[Tuple[Tuple[int,int
                 # estimate the parameters of the spline
                 spline.make_estimator(datapoints_c=train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(),
                                       Y =train_data.loc[:, "Cm"].to_numpy(),
-                                      solver= nullspace_solver)
+                                      solver = nullspace_solver
+                                #       solver= langrangian_multiplier_method,
+                                #       n_iterations = 200,
+                                #       tol = 1e-10
+                                      )
                 
 
                 # Calculate RMSE of each dataset
@@ -169,35 +172,25 @@ def perform_B_spline_identification(fitting_parameters: List[Tuple[Tuple[int,int
                         grid_points = grid_points[within_simplex]
                         
                         
-                        Plot.plot_3d_surface_with_point(grid_points[:,0],grid_points[:,1], spline.eval(grid_points), 
+                        ax = Plot.plot_3d_surface_with_point(grid_points[:,0],grid_points[:,1], spline.eval(grid_points), 
                                                         fignum=7,
-                                                        title= "Spline model",
+                                                        # title= "Spline model",
                                                         xlabel= r'$\alpha$ [rad] ',
                                                         ylabel= r'$\beta$ [rad] ',
-                                                        zlabel=r"$C_m$ [-]")
-                        
-                        # Plot.plot_3d_surface_with_point(special_val_data.loc[:,"alpha (rad)"],special_val_data.loc[:, "beta (rad)"],special_val_data.loc[:, "Cm"], 
-                        #                                 fignum=7,
-                        #                                 title= "True special validation data",
-                        #                                 xlabel= r'$\alpha$ [rad] ',
-                        #                                 ylabel= r'$\beta$ [rad] ',
-                        #                                 zlabel=r"$C_m$ [-]")
-
-                        # Plot.plot_3d_surface_with_point(special_val_data.loc[:,"alpha (rad)"],special_val_data.loc[:, "beta (rad)"],y_estimated_validation_special, 
-                        #                                 fignum=8,
-                        #                                 title= "Estimated special validation data",
-                        #                                 xlabel= r'$\alpha$ [rad] ',
-                        #                                 ylabel= r'$\beta$ [rad] ',
-                        #                                 zlabel=r"$C_m$ [-]")
+                                                        zlabel=r"$C_m$ [-]", edgecolor = (0.4, 0.4, 0.4, 0.4))
+        
                         
                         fig, ax = Plot.plot_result_tricontourf(spline.location_b_coefficients_cartesian[:,0],
                                                         spline.location_b_coefficients_cartesian[:,1],
-                                                        np.sqrt(np.diag(spline.cov)),fignum=8,
-                                                        title = r'$C_m$ spline model std surface',
+                                                        np.sqrt(np.diag(spline.cov)) ,
+                                                        fignum=8,
+                                                        # title = r'$C_m$ spline model std surface',
                                                         xlabel= r'$\alpha$ [rad] ',
                                                         ylabel= r'$\beta$ [rad] ',
                                                         zlabel=r" std ($C_m$) [-]",
-                                                        levels  = 60
+                                                        levels  = 60,
+                                                        xlim = [-0.21,0.81],
+                                                        # xticks = np.arange(-0.2,0.8 + 0.2,0.2)
                                                         )
                         Plot.plot_simplices(vertices= spline.tri.vertices,simplices = spline.tri.simplices,ax = ax)
                         
@@ -239,7 +232,9 @@ def perform_B_spline_identification(fitting_parameters: List[Tuple[Tuple[int,int
                         #make covariance surface plots 
                         Plot.plot_3d_surface_with_point(spline.location_b_coefficients_cartesian[:,0],
                                                         spline.location_b_coefficients_cartesian[:,1],
-                                                        np.sqrt(np.diag(spline.cov)),fignum=12,
+                                                        np.sqrt(np.diag(spline.cov)),
+                                                        # spline.companion_spline(spline.location_b_coefficients_cartesian),
+                                                        fignum=12,
                                                         # title= f'Variance surface',
                                                         xlabel= r'$\alpha$ [rad] ',
                                                         ylabel= r'$\beta$ [rad] ',
@@ -258,7 +253,9 @@ def perform_B_spline_identification(fitting_parameters: List[Tuple[Tuple[int,int
                                         title= f'Spline H matrix, poly degree {polynomial_degree}, cont. order {continuity_order}')
         
                 if SPLINEVALDIATION:
-                
+                        
+                        storage_location = processor.get_storage_location_spline(polynomial_degree, continuity_order)
+
                         ##1d plots
                         final_fignum =  Validation.SplineValidation.auto_correlation_distinct_simplices(y_estimated_training - train_data.loc[:, 'Cm'].to_numpy(),
                                                                                         spline.find_simplex(train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy()),
@@ -298,18 +295,18 @@ def perform_B_spline_identification(fitting_parameters: List[Tuple[Tuple[int,int
                                 
                         
                         Validation.SplineValidation.B_coefficient_bounds(y_estimated_training, spline.B_coefficients,
-                                                                        degree= polynomial_degree,continuity_order= continuity_order,fignum=30)
+                                                                        degree= polynomial_degree,continuity_order= continuity_order,fignum=40)
                         plt.savefig(os.path.join(storage_location,"b_coef_bounds_plot.pdf"))
-                        Validation.SplineValidation.B_coefficient_variance_1dplot(np.diag(spline.cov),
-                                                                        degree= polynomial_degree,continuity_order= continuity_order,fignum=31)
+                        Validation.SplineValidation.B_coefficient_variance_1dplot(np.sqrt(np.diag(spline.cov)),
+                                                                        degree= polynomial_degree,continuity_order= continuity_order,fignum=41)
                         Validation.SplineValidation.residual_1d_plot(train_data.loc[:, "Cm"].to_numpy() -y_estimated_training,
-                                                                        degree= polynomial_degree,continuity_order= continuity_order,fignum=32,
+                                                                        degree= polynomial_degree,continuity_order= continuity_order,fignum=42,
                                                                         )
                 
-                        Validation.SplineValidation.correlation_matrix(spline.cov)
-                
-                 #break if only want to do one
-                
+                        ax = Validation.SplineValidation.correlation_matrix(spline.cov, True,n_simplices = spline.tri.n_simplices )
+                        
+                        Validation.SplineValidation.covariance_matrix(spline.cov, True,n_simplices = spline.tri.n_simplices )
+                                
                 if not ALLCOMBINATIONS:
                         break
         
@@ -331,16 +328,24 @@ def get_rmse_data_from_grid(local_path:str, processor: DataProccesser) -> Dict:
         
         for model_order in os.listdir(local_path):
                 model_order_path = os.path.join(local_path,model_order)
+                
+                # input cleaning
+                if (not "modelorder" in model_order_path) or (not os.path.isdir(model_order_path)): continue 
+                
                 mod_order = int(model_order.split('_')[-1])
                 for continuity_order in os.listdir(model_order_path):
                         cont_order = int(continuity_order.split('_')[-1])
                         theta, covariance, own_validation_error, special_validation_error, training_error =processor.load_results_spline(local_path, 
                                                       mod_order, 
                                                       cont_order)
+                        
+                        relative_uncertainty = np.abs(np.sqrt(np.diag(covariance)) / theta.to_numpy().flatten())
+                        
                         results[(mod_order, cont_order)] = {
                             "own_validation_error": own_validation_error['RMSE'],       
                             "special_validation_error": special_validation_error['RMSE'],
-                            "training_error": training_error['RMSE']
+                            "training_error": training_error['RMSE'],
+                            "relative_uncertainty": relative_uncertainty
                         }
         return results
 
@@ -371,33 +376,36 @@ def sensitivity_analysis(processor: DataProccesser, Plot: Plotter):
                                 best_comb['value'] = round(rmse_validation[validation_criteria],5)
                                 best_comb['poly_order'] = poly_order
                                 best_comb['continuity_order'] = continuity_order
+                                best_comb['max_rel_uncertainty'] =  float(np.quantile(rmse_validation['relative_uncertainty'],0.99))
+                                best_comb['mean_rel_uncertainty'] = float(np.median(rmse_validation['relative_uncertainty']))
+
                 
-                rmse_results[grid]['best_comb'] = (best_comb['poly_order'], best_comb['continuity_order'], best_comb['value'])  
+                rmse_results[grid]['best_comb'] = (best_comb['poly_order'], best_comb['continuity_order'], best_comb['value'], best_comb['max_rel_uncertainty'], best_comb['mean_rel_uncertainty'])  
                 
                 plotting_array = np.array(plotting_list)
                 plotting_array = plotting_array.reshape(-1,5)
                 
                 
                 
-                Plot.plot_3d_surface_with_point(plotting_array[:,0],plotting_array[:,1],plotting_array[:,2],
-                                        fignum=40+3*i,
+                Plot.plot_result_tricontourf(plotting_array[:,0],plotting_array[:,1],plotting_array[:,2],
+                                        fignum=50+3*i,
                                         title= f'Own validation RMSE for grid {grid} ',
                                         xlabel='Polynomial order',
                                         ylabel='Continuity order',
-                                        zlabel='RMSE', zlims= [0,0.02])
-                Plot.plot_3d_surface_with_point(plotting_array[:,0],plotting_array[:,1],plotting_array[:,3],
-                                        fignum=41+3*i,
+                                        zlabel='RMSE', zlims= [0,0.1])
+                Plot.plot_result_tricontourf(plotting_array[:,0],plotting_array[:,1],plotting_array[:,3],
+                                        fignum=51+3*i,
                                         xlabel='Polynomial order',
                                         ylabel='Continuity order',
                                         zlabel='RMSE',
-                                        title= f'Training RMSE for grid {grid} ',zlims= [0,0.02])
-                Plot.plot_3d_surface_with_point(plotting_array[:,0],plotting_array[:,1],plotting_array[:,4],
-                                        fignum=42+3*i,
+                                        title= f'Training RMSE for grid {grid} ',zlims= [0,0.1])
+                Plot.plot_result_tricontourf(plotting_array[:,0],plotting_array[:,1],plotting_array[:,4],
+                                        fignum=52+3*i,
                                         xlabel='Polynomial order',
                                         ylabel='Continuity order',
                                         zlabel='RMSE',
                                         title= f'Special validation RMSE for grid {grid}',
-                                        zlims= [0,0.02])
+                                        zlims= [0,0.1])
                 
 
         
@@ -405,9 +413,16 @@ def sensitivity_analysis(processor: DataProccesser, Plot: Plotter):
         
         print("\nBest combinations per grid:")
         for grid in rmse_results.keys():
-                print(f"Grid {grid}: {rmse_results[grid]['best_comb']}")
+                
+                metric_names = ['degree', 'order', 'rmse' , '99 % max rel unc', "median"]
+                metrics_str = " ".join(
+                f"{name}: {val:.3e}"
+                for name, val in zip(metric_names, rmse_results[grid]['best_comb'])
+                )
 
+                print(f"Grid {grid}: {metrics_str}")
 
+                
 if __name__ == "__main__":
         
         # Boolean switches
@@ -416,21 +431,21 @@ if __name__ == "__main__":
         SHOWPLOTS = True
         STORE_NUMERICAL_RESULTS = True
         SPLINEVALDIATION = True
-        SENSITIVYANALYSIS = False
+        SENSITIVYANALYSIS = True
         
         
         #parameters
         Nxs = [1,2,2,3,3,3]
         Nys = [1,1,2,2,3,1]
-        polynomial_degrees = list(range(1,8)) 
+        polynomial_degrees = list(range(1,7)) 
         continuity_orders = [0,1,2]
         
         # comment out when running wanting to run all the parameters
         # this is the selected model
-        Nxs = [3]
-        Nys = [2]
-        polynomial_degrees = [4]
-        continuity_orders = [1]
+        # Nxs = [3]
+        # Nys = [2]
+        # polynomial_degrees = [4]
+        # continuity_orders = [1]
 
         # figure counter
         #constants

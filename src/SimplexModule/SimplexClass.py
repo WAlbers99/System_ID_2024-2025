@@ -4,16 +4,52 @@
 
 from src.SimplexModule.Vertex import Vertex
 from src.SimplexModule import generate_multi_indices, multinomial_coefficients
-from typing import List
+from typing import List, Tuple
 import numpy as np
 from numpy.typing import NDArray
 
-# from math import factorial, prod
-
 
 class Simplex:
+    """
+    A polynomial simplex object for local polynomial approximation.
+
+    This class represents a single simplex (triangle/tetrahedron etc.) in
+    Cartesian space with an associated polynomial basis (Bézier/Bernstein)
+    defined over barycentric coordinates. It provides utilities to:
+
+    - convert between Cartesian and barycentric coordinates,
+    - evaluate the local polynomial (`eval`),
+    - compute directional derivatives (`directional_derivative`), and
+    - fit the polynomial to data (`make_estimator`) producing B-coefficients
+      and their covariance.
+
+    Attributes
+    ----------
+    vertices : List[Vertex]
+        Corner vertices defining the simplex.
+    id : int
+        Unique identifier for the simplex.
+    polynomial_degree : int
+        Degree of the local polynomial basis.
+    B_coefficients : NDArray
+        Coefficients of the local polynomial basis (set after fitting).
+    cov_B_coefficients : NDArray
+        Covariance matrix of `B_coefficients` (set after fitting).
+    """
     
     def __init__(self, vertices:List[Vertex], simplex_index: int, polynomial_degree: int):
+        """
+        Initialize a simplex with vertices and polynomial basis.
+
+        Parameters
+        ----------
+        vertices : List[Vertex]
+            List of Vertex objects defining the simplex corners.
+        simplex_index : int
+            Unique identifier for this simplex.
+        polynomial_degree : int
+            Degree of the polynomial basis functions to use.
+        """
         self.vertices = self._sort_vertices(vertices)
         self.id = simplex_index
         self.dim_simplex = self.n_vertices -1
@@ -33,7 +69,24 @@ class Simplex:
     
     
     def eval(self, datapoints_c: NDArray)->NDArray:
-        
+        """
+        Evaluate the simplex polynomial at given Cartesian points.
+
+        Parameters
+        ----------
+        datapoints_c : NDArray
+            Cartesian coordinates of evaluation points, shape (N, dim_simplex).
+
+        Returns
+        -------
+        NDArray
+            Evaluated polynomial values at each point. Points outside simplex return 0.
+
+        Raises
+        ------
+        RuntimeError
+            If B-coefficients have not been set via `set_B_coefficients`.
+        """
         if not self._ESTIMATOR:
             raise RuntimeError(f"Simplex Polynomial is not ready for evaluation,"
                                f"First call set B-coeffficients() ")
@@ -50,7 +103,28 @@ class Simplex:
         return results
     
     def directional_derivative(self, datapoint_c: NDArray, direction: NDArray, derivative_order = int) -> NDArray:
-        
+        """
+        Compute the directional derivative of the simplex polynomial.
+
+        Parameters
+        ----------
+        datapoint_c : NDArray
+            Cartesian coordinates of the evaluation point, shape (dim_simplex,) or (1, dim).
+        direction : NDArray
+            Direction vector for the derivative, shape (dim_simplex,).
+        derivative_order : int
+            Order of the derivative to compute.
+
+        Returns
+        -------
+        NDArray
+            Directional derivative values. Zero if point is outside simplex.
+
+        Raises
+        ------
+        RuntimeError
+            If B-coefficients have not been set.
+        """
         if not self._ESTIMATOR:
             raise RuntimeError(f"Simplex Polynomial is not ready for evaluation,"
                                f"First call set B-coeffficients() ")
@@ -64,7 +138,7 @@ class Simplex:
         datapoint_two_b = self._to_barry(point_two_deriv)
         
         a = datapoint_two_b - datapoints_b 
-        assert(np.sum(a, axis = 1) < 1e-6)
+        assert(np.sum(a, axis = 1) < 1e-6) #sanity check
         
         # calculate the estimated result and set to zero if the value is not in the simplex
         reduced_multi_indices = generate_multi_indices(self.n_vertices, self.polynomial_degree - derivative_order)
@@ -77,15 +151,24 @@ class Simplex:
         
         return results
     
-    
-    
-    
-    
-    
-        
+      
     # public API
     def make_estimator(self, datapoints_c: NDArray, Y: NDArray) -> None:
-        
+        """
+        Fit the simplex polynomial to training data and compute covariance.
+
+        This function builds the regression matrix for valid points, solves the
+        least-squares problem for B-coefficients, and computes their covariance
+        using the residual variance.
+
+        Parameters
+        ----------
+        datapoints_c : NDArray
+            Training data Cartesian coordinates, shape (N, dim_simplex).
+        Y : NDArray
+            Training measurements, shape (N,) or (N,1).
+        """
+
         # generate regression matrices
         B, valid_points = self.make_regression_matrix(datapoints_c)
         B= B[valid_points]
@@ -109,25 +192,50 @@ class Simplex:
         self.set_covariance(cov_matrix)
         
                
-    def make_regression_matrix(self, datapoints_c: NDArray):
-        
+    def make_regression_matrix(self, datapoints_c: NDArray)-> Tuple[NDArray, NDArray[np.bool_]]:
+        """
+        Generate the regression matrix of basis function evaluations.
+
+        Parameters
+        ----------
+        datapoints_c : NDArray
+            Cartesian coordinates of data points, shape (N, dim_simplex).
+
+        Returns
+        -------
+        Tuple[NDArray, NDArray[np.bool_]]
+            B : Regression matrix of shape (N, n_b_coefficients).
+            I_map : Boolean mask indicating which points lie inside the simplex.
+        """
         self._check_dimension_c(datapoints_c)
-        
+
         # remove points that are out of the matrix
         I_map = self.point_is_in(datapoints_c)
         bary_coordinates = self._to_barry(datapoints_c)
-        
+
         bary_coordinates[~I_map] = np.nan
 
         basis_func =  self.get_basis_function(bary_coordinates,self.multi_indices)
 
         B = self._multinomial_coefficents * basis_func
-        
+
         return B, I_map
     
     
     def set_B_coefficients(self, B_coefficients: NDArray) -> None:
-        
+        """
+        Set the B-coefficients of the polynomial basis.
+
+        Parameters
+        ----------
+        B_coefficients : NDArray
+            Coefficient values matching the number of basis functions.
+
+        Raises
+        ------
+        IndexError
+            If the length does not match the expected number of basis functions.
+        """
         if len(B_coefficients) != len(self.B_coefficients):
             raise IndexError(f'Length vector to set B_coefficients ({len(B_coefficients)}) does not match the expected length {len(self.B_coefficients)}')
 
@@ -135,10 +243,22 @@ class Simplex:
         self._ESTIMATOR = True
         
     def set_covariance(self, cov_B_coefficients: NDArray):
-        
+        """
+        Set the covariance matrix of the B-coefficients.
+
+        Parameters
+        ----------
+        cov_B_coefficients : NDArray
+            Covariance matrix of shape (n_b_coefficients, n_b_coefficients).
+
+        Raises
+        ------
+        IndexError
+            If dimensions do not match the expected covariance shape.
+        """
         if cov_B_coefficients.shape != self.cov_B_coefficients.shape:
             raise IndexError(f"Setting covariance matrix with incorrect dimensions")
-        
+
         self.cov_B_coefficients = cov_B_coefficients
         
     def find_index_multi_index(self, search_multi_index: NDArray) -> NDArray[np.int64]:
@@ -184,48 +304,134 @@ class Simplex:
         return np.nonzero(mask)[0].astype(np.int64)
       
     def get_vertices(self, vertex_ids: List[int]) -> List[Vertex]:
-        
+        """
+        Retrieve multiple vertices by their IDs.
+
+        Parameters
+        ----------
+        vertex_ids : List[int]
+            IDs of vertices to retrieve.
+
+        Returns
+        -------
+        List[Vertex]
+            List of Vertex objects.
+        """
         return [self.get_vertex(idx) for idx in vertex_ids]
     
     def get_vertex(self, vertex_idx: int) -> Vertex:
-        
+        """
+        Retrieve a single vertex by its ID.
+
+        Parameters
+        ----------
+        vertex_idx : int
+            ID of the vertex to retrieve.
+
+        Returns
+        -------
+        Vertex
+            The requested Vertex object.
+
+        Raises
+        ------
+        LookupError
+            If vertex ID not found or multiple vertices share the same ID.
+        """
         correct_vertex_index = [i for i,vertex in enumerate(self.vertices) if vertex.id == vertex_idx]
-        
+
         if len(correct_vertex_index) == 0:
             raise LookupError(f"Vertex with index {vertex_idx} is not in this simplex")
         if len(correct_vertex_index) >1:
             raise LookupError(f"{len(correct_vertex_index)} Vertices with index {vertex_idx} in this simplex")
-        
+
         return self.vertices[correct_vertex_index[0]]
         
         
     def point_is_in(self, datapoints: NDArray) -> NDArray[np.bool]:
-        
+        """
+        Check which points lie within the simplex.
+
+        Parameters
+        ----------
+        datapoints : NDArray
+            Cartesian coordinates, shape (N, dim_simplex).
+
+        Returns
+        -------
+        NDArray[np.bool]
+            Boolean mask indicating which points are inside the simplex.
+        """
         self._check_dimension_c(datapoints)
         bary_coordinates = self._to_barry(datapoints)
-        
+
         # return false if datapoint is not in simplex which means a negative component in 
         return np.all(bary_coordinates > -1e-8, axis= 1) 
         
     def vertex_is_in(self, vertex_ids: NDArray[np.int64]) -> NDArray[np.bool]:
-        
+        """
+        Check if vertices belong to this simplex.
+
+        Parameters
+        ----------
+        vertex_ids : NDArray[np.int64]
+            Array of vertex IDs to check.
+
+        Returns
+        -------
+        NDArray[np.bool]
+            Boolean mask indicating which vertices are in this simplex.
+        """
         if type(vertex_ids) != NDArray:
             vertex_ids = np.array(vertex_ids, np.int_)
-        
+
         return np.isin(vertex_ids, np.array(self.vertex_ids))
         
     def position_vertex(self, vertex_ids: NDArray) -> int:
+        """
+        Find the position indices of vertices in this simplex.
+
+        Parameters
+        ----------
+        vertex_ids : NDArray
+            IDs of vertices to locate.
+
+        Returns
+        -------
+        NDArray
+            Position indices of the vertices within this simplex.
+
+        Raises
+        ------
+        IndexError
+            If any vertex ID is not found in this simplex.
+        """
         if type(vertex_ids) != NDArray:
             vertex_ids = np.array(vertex_ids, np.int_)
         if not self.vertex_is_in(vertex_ids).all():
             raise IndexError(f'At least one vertex with ids {vertex_ids} is not in {self}')
-        
+
         return np.argwhere(np.isin(self.vertex_ids, vertex_ids)).flatten() 
         
         
     def get_basis_function(self, points_b, multi_indices):
+        """
+        Evaluate monomial basis functions at barycentric coordinates.
+
+        Parameters
+        ----------
+        points_b : NDArray
+            Barycentric coordinates, shape (N, n_vertices).
+        multi_indices : NDArray
+            Multi-indices specifying powers for each basis function.
+
+        Returns
+        -------
+        NDArray
+            Basis function evaluations of shape (N, len(multi_indices)).
+        """
         kernel = points_b[:, np.newaxis, :]  ** multi_indices[np.newaxis,:,:]
-        
+
         return np.prod(kernel, axis = 2)        
     
     def __repr__(self):
@@ -235,38 +441,87 @@ class Simplex:
     
     @property
     def B_coefficients_names(self) -> List[str]:
+        """
+        LaTeX-formatted names for the B-coefficients.
+
+        Returns
+        -------
+        List[str]
+            A list of LaTeX strings representing each B-coefficient.
+        """
         return[
-                 f"c^{{{self.id}}}_{{{','.join(map(str, multi_index))}}}"
+                 rf"$c^{{{self.id}}}_{{{','.join(map(str, multi_index))}}}$"
                  for multi_index in self.multi_indices
                 ]
     
     @property
     def n_vertices(self) -> int:
+        """
+        Number of vertices in this simplex.
+
+        Returns
+        -------
+        int
+            The number of vertices.
+        """
         return len(self.vertices)
     
     @property
     def n_b_coefficients(self) -> int:
+        """
+        Number of B-coefficients (basis functions) for this simplex.
+
+        Returns
+        -------
+        int
+            Number of basis functions based on polynomial degree and dimension.
+        """
         return len(self.multi_indices)
     
     @property
     def vertex_ids(self):
+        """
+        IDs of all vertices in this simplex.
+
+        Returns
+        -------
+        NDArray
+            Array of vertex IDs.
+        """
         return np.array([vertex.id for vertex in self.vertices])
     
     @property
     def location_b_coefficients_cartesian(self): 
+        """
+        Cartesian coordinates of B-coefficient locations.
+
+        Returns
+        -------
+        NDArray
+            Cartesian coordinates corresponding to each B-coefficient based on
+            the multi-indices and polynomial degree.
+        """
         # slide 57
         location_b = self.multi_indices / self.polynomial_degree
         return self._to_cartesian(location_b)
     
     # internal class functions
     def _make_transformation_matrix_A(self) -> NDArray:
+        """
+        Create the transformation matrix for Cartesian to barycentric conversion.
+
+        Returns
+        -------
+        NDArray
+            Inverse transformation matrix A^(-1) for coordinate conversion.
+        """
         n_vertices =  self.n_vertices
         At_inv = np.ones((n_vertices,n_vertices))
-        
+
         for ivertex, vertex in enumerate(self.vertices):
-        
+
             At_inv[1:,ivertex] = vertex.coordinates
-        
+
         return np.linalg.inv(At_inv)
     
          
@@ -309,6 +564,24 @@ class Simplex:
     
    
     def _sort_vertices(self, vertices:List[Vertex]):
+        """
+        Sort and validate vertices by ID.
+
+        Parameters
+        ----------
+        vertices : List[Vertex]
+            List of vertices to sort.
+
+        Returns
+        -------
+        List[Vertex]
+            Sorted list of vertices by ID.
+
+        Raises
+        ------
+        ValueError
+            If vertices have duplicate IDs.
+        """
         sorted_vertices = sorted(vertices, key = lambda vertex: vertex.id) 
         vertices_ids = set([simplex.id for simplex in sorted_vertices])
 
@@ -318,20 +591,44 @@ class Simplex:
         return sorted_vertices
     
     def _check_dimension_c(self, data_c: NDArray) -> None:
-        
+        """
+        Validate that Cartesian data has correct dimension.
+
+        Parameters
+        ----------
+        data_c : NDArray
+            Data to validate.
+
+        Raises
+        ------
+        AssertionError
+            If dimension does not match simplex dimension.
+        """
         if len(data_c.shape) ==1:
             dim_data = len(data_c)
-        
+
         else:
             dim_data = data_c.shape[1]
             
         assert (dim_data == self.dim_simplex)
     
     def _check_dimension_b(self, data_c: NDArray) -> None:
-        
+        """
+        Validate that barycentric data has correct dimension.
+
+        Parameters
+        ----------
+        data_c : NDArray
+            Barycentric data to validate.
+
+        Raises
+        ------
+        AssertionError
+            If barycentric dimension does not match expected (dim_simplex + 1).
+        """
         if len(data_c.shape) ==1:
             dim_bary = len(data_c)
-        
+
         else:
             dim_bary = data_c.shape[1]
             
@@ -351,9 +648,24 @@ class Simplex:
         return data.shape[0]
     
     def _casteljau(self, directional_coordinate: NDArray, order: int) -> NDArray:
+        """
+        Construct casteljau-like matrix for directional derivatives.
+
+        Parameters
+        ----------
+        directional_coordinate : NDArray
+            Directional coordinate increments in barycentric form.
+        order : int
+            Derivative order.
+
+        Returns
+        -------
+        NDArray
+            Matrix P that maps full coefficient vector to reduced-order derivatives.
+        """
         thetas = generate_multi_indices(self.n_vertices, self.polynomial_degree)
         kappas = generate_multi_indices(self.n_vertices, self.polynomial_degree - order)
-        
+
         P = np.zeros((len(kappas), len(thetas)))
   
         for i, kappa in enumerate(kappas):

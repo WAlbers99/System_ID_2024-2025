@@ -1,14 +1,15 @@
 import numpy as np
+from numpy.typing import NDArray
 import sympy as sp
 import math
 import control.matlab
-from ..NLSystem import NLSystem
+from .NLSystem import NLSystem
 
 
 
 class IEKF:
     
-    def __init__(self, x0: np.ndarray,  dt: float , system: NLSystem, cov_estimation_error: np.ndarray, max_iter:int = 200, epsilon: float = 1e-3, cutoff_norm: int = 2):
+    def __init__(self, x0: NDArray,  dt: float , system: NLSystem, cov_estimation_error: NDArray, max_iter:int = 200, epsilon: float = 1e-3, cutoff_norm: int = 2):
 
         #initial parameters
         self.dt = dt
@@ -34,12 +35,12 @@ class IEKF:
         #Covariance matrices 
         self.P_estimation = cov_estimation_error #P_k_k / P_k+1_k+1
         
-    def step_IEKF(self,measurement_vector: np.ndarray, input_vector: np.ndarray, time_instance:float = -1 ) -> list:
+    def step_IEKF(self,measurement_vector: NDArray, input_vector: NDArray, time_instance:float = -1 ) -> list:
         """
         Perform one step of the Iterative Extended Kalman Filter
         
-        :param measurement_vector[np.ndarray]: vector of measurements for this specific step. Should match output dimension of h(t,x,u)
-        :param input_vector[np.ndarray]: vector of inputs for this specific step. Should match input dimension of f(t,x,u)
+        :param measurement_vector[NDArray]: vector of measurements for this specific step. Should match output dimension of h(t,x,u)
+        :param input_vector[NDArray]: vector of inputs for this specific step. Should match input dimension of f(t,x,u)
         :param time_instance[float]: time instance of this step (for logging purposes only)
         
         :return: estimated state after measurement update, 
@@ -88,9 +89,7 @@ class IEKF:
 
         return eta2 , self.calculate_h(eta2), iterations
     
-    def one_step_prediction(self,uk:np.ndarray):
-        
-        #return self.x + self.system.f(self.k*self.dt , self.x,uk)
+    def one_step_prediction(self,uk:NDArray):
         _ , y = self.rk4(fn=self.system.f, 
                         xin=self.x, 
                         uin=uk, 
@@ -130,7 +129,7 @@ class IEKF:
         #return only the last time and state
         return t, w
     
-    def calculate_h(self, x: np.ndarray):
+    def calculate_h(self, x: NDArray):
         return self.system.h(x)
     
     def get_algebraic_Hx(self):
@@ -165,7 +164,7 @@ class IEKF:
         self.Phi         = np.asarray(control.matlab.c2d(ss_G, self.dt).A)
         self.Gamma       = np.asarray(control.matlab.c2d(ss_G, self.dt).B)
         
-    def calculate_Hx(self, x:np.ndarray):
+    def calculate_Hx(self, x:NDArray):
         
         return self.Hx(*x)
     
@@ -203,48 +202,6 @@ class IEKF:
     def get_cov_alpha_c_alpha(self):
         return self.P_estimation[0,3]
 
-if __name__ == "__main__":
-
-    from ..NLSystem import NLSystem
-
-    def f_NL_func(t,x,u_dot:np.ndarray):
-        return np.array([[1,0,0],[0,1,0],[0,0,1],[0,0,0]]) @ u_dot
-    
-    def output_equation(x):
-        u,v,w,c_a_up = x
-        
-        alpha = math.atan2(w,u) * (1 + c_a_up)
-        beta = math.atan2(v, math.sqrt(u*u + w* w))
-        velocity = math.sqrt(u*u + v*v + w*w)
-        
-        return np.array([alpha, beta, velocity])
-    
-    #Simulation parameters
-    Nx = 4
-    
-    
-    #Noise matrices
-    Q  = np.diag([1e-3, 1e-3, 1e-3, 0])
-    R = np.diag([1.5e-3, 1.5e-3, 1])
-    
-    
-    
-    system = NLSystem(f = f_NL_func, 
-                      h = output_equation, 
-                      G =np.eye(4),
-                      Q = Q,
-                      R = R)
-        
-    Kfilter = IEKF(x0 = np.zeros(Nx),
-                   dt = 0.01,
-                   system=system,
-                   cov_estimation_error=  np.diag([20,20,20,1]))
-    
-    Kfilter.discretize_system()
-   
-   
-   #generate test case
-   
     
 
 

@@ -1,4 +1,4 @@
-from .SimplexGrid import *
+from .grid import *
 from .util import *
 from .SimplexClass import Simplex
 from .Vertex import Vertex

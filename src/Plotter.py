@@ -5,6 +5,7 @@ from matplotlib.collections import LineCollection
 from typing import List, Tuple, Optional, Callable
 from matplotlib.axes import Axes
 import matplotlib.ticker as mticker
+import matplotlib as mpl
 from src.SimplexModule import Simplex, Vertex
 
 class Plotter:
@@ -244,117 +245,42 @@ class Plotter:
         return axs
 
 
-    def autocorrelation_func(self, error: np.ndarray, masks: np.ndarray = False, conf_bounds: bool = True, **kwargs):
+    def autocorrelation_func(self, error: np.ndarray, conf_bounds: bool = True, **kwargs):
     
 
-        # error = estimation - true
-        error = np.asarray(error, dtype=float).ravel()
-        N = len(error)
-
-        # --- segment ids (integer labels, same length as error) ---
-        if masks is False or masks is None:
-            seg_ids = np.zeros(N, dtype=int)
-        else:
-            seg_ids = np.asarray(masks)
-            if seg_ids.shape[0] != N:
-                raise ValueError("masks must have the same length as error.")
-            if seg_ids.dtype == bool:
-                raise ValueError("masks must be integer segment-ids (not boolean).")
-
-        # preserve first-seen order (stable)
-        unique_ids = []
-        for s in seg_ids.tolist():
-            if s not in unique_ids:
-                unique_ids.append(s)
-
-        # collect segments and lengths
-        segments = []
-        for s in unique_ids:
-            seg = error[seg_ids == s]
-            if len(seg) >= 2:
-                segments.append((s, seg))
-        if not segments:
-            raise ValueError("No segments with length >= 2 to compute autocorrelation.")
-
-        # common lag grid based on the LONGEST segment (so shorter ones will be NaN-padded)
-        max_len = max(len(seg) for _, seg in segments)
-        corr_lags = correlation_lags(max_len, max_len)  # symmetric lags
-
-        # matrix for NaN-mean: shape (n_segments, n_lags)
-        corr_mat = np.full((len(segments), len(corr_lags)), np.nan, dtype=float)
-
-        fig, ax = plt.subplots(1, 1)
-
-        n_lags_segment = []
-        min_lags = 600
-
-        # --- per-segment ACFs (normalized) ---
-        for i, (sid, seg) in enumerate(segments):
-            seg = np.asarray(seg, dtype=float)
-            zeromean_seg = seg - np.mean(seg)
-
-            corr = correlate(zeromean_seg, zeromean_seg, method="fft")
-            # normalize like "coeff" for autocorr: lag0 becomes 1
-            seg_lags = correlation_lags(len(seg), len(seg))
-            min_lags = min(min_lags, len(seg_lags))
-            n_lags_segment.append(len(seg_lags))
-            # find lag=0 index robustly (don't assume center in case SciPy changes)
-            zero_idx = np.where(seg_lags == 0)[0]
-            if zero_idx.size == 0:
-                raise ValueError("No zero lag found")
-            c0 = corr[zero_idx[0]]
-            if c0 == 0 or not np.isfinite(c0):
-                raise ValueError(f" zero correlation zero lag or infinity corre")
-            corr = corr / c0
-
-            # put into the big lag grid
-            # seg_lags spans [-(L-1), ..., (L-1)], max grid spans [-(M-1), ..., (M-1)]
-            # index mapping: lag -> lag + (M-1)
-            big_idx = seg_lags + (max_len - 1)
-            corr_mat[i, big_idx] = corr
-
-            # plot individual ACF
-            ax.plot(seg_lags, corr, alpha=0.35, label =f'Segment {sid}', **kwargs)
-
-
-
-        # --- NaN-mean across segments on the common lag grid ---
-        mean_corr = np.nanmean(corr_mat, axis=0)
-        ax.plot(corr_lags, mean_corr, color="k", linewidth=2.0, label="Mean")
+        corr = correlate(error, error)    
+        corr = corr / np.max(corr) #normalize
+        lags = correlation_lags(len(error), len(error))
+        
+        fig, ax = plt.subplots(1,1)
+        ax.plot(lags, corr, color="k", linewidth=2.0)
 
         if conf_bounds:
-            
-            n_lags_segment = np.array(n_lags_segment)
-            
-            N_effective = n_lags_segment.size**2  / np.sum( 1 / n_lags_segment)  
-            # print(f'Effective samples size: {N_effective}')
-            # print(f"Number of lags for each interval { n_lags_segment}")
-            cb = 1.96 / np.sqrt(N_effective)#TODO Implement correct formula
-            ax.plot(seg_lags, cb * np.ones_like(seg_lags), "r--", label =r'95% confidence bounds')
-            ax.plot(seg_lags, -cb * np.ones_like(seg_lags), "r--")
-        
+                        
+            cb = 1.96 / np.sqrt(len(error))
+            ax.axhline(cb,color='r', linestyle='--', label =r'95% confidence bounds')
+            ax.axhline(-cb,color='r', linestyle='--',)
 
         ax.set_xlabel("Lag")
         ax.set_ylabel("Auto correlation")
         ax = self.add_grid(ax)
-        ax = self.xlims(ax, [-min_lags, min_lags])
-        ax = self.xlims(ax, [-min_lags, min_lags])
+        ax = self.xlims(ax, lags)
         ax.legend()
 
         return ax
 
 
-    def plot_single_simplex(self,alpha, beta, vertices):
+    # def plot_single_simplex(self,alpha, beta, vertices):
         
-        n_vertices, ndim = np.shape(vertices)
-        plot_vertices = np.zeros((n_vertices+1,ndim))
-        plot_vertices[:n_vertices,:] = vertices
-        plot_vertices[n_vertices,:] = vertices[0,:]
+    #     n_vertices, ndim = np.shape(vertices)
+    #     plot_vertices = np.zeros((n_vertices+1,ndim))
+    #     plot_vertices[:n_vertices,:] = vertices
+    #     plot_vertices[n_vertices,:] = vertices[0,:]
 
-        plt.scatter(alpha, beta)
-        plt.plot(plot_vertices[:,0], plot_vertices[:,1], 'r' )
-        plt.grid()
-        plt.show()
+    #     plt.scatter(alpha, beta)
+    #     plt.plot(plot_vertices[:,0], plot_vertices[:,1], 'r' )
+    #     plt.grid()
+    #     plt.show()
     
     def plot_simplices(self,vertices: List[Vertex], simplices: List[Simplex], ax=None, annotate=True, show_vertices=True, fignum = None, vertices_color = None):
         """
@@ -433,8 +359,8 @@ class Plotter:
             # ax.legend(loc="center left", bbox_to_anchor=(1, 0.5)) 
 
         
-    def plot_3d_surface_with_point(self,x, y, z, highlight_xy= None, xlabel= 'x', ylabel='y', zlabel=None,
-                               title=None, xlims=None, ylims=None, zlims=None, grid=True, fignum=0, cmap = 'viridis', colorbar: bool = False):
+    def plot_3d_surface_with_point(self,x, y, z, xlabel= 'x', ylabel='y', zlabel=None,
+                               title=None, xlims=None, ylims=None, zlims=None, grid=True, fignum=0, cmap = 'viridis', colorbar: bool = False, **kwargs):
         
         """
         Plots a 3D surface from scattered (x, y, z) data and highlights a point.
@@ -454,11 +380,12 @@ class Plotter:
         y = np.asarray(y)
         z = np.asarray(z)
 
-        
-        fig = plt.figure(fignum)
+        fig = plt.figure(fignum, figsize=(4.8, 3.6))
         ax = fig.add_subplot(111, projection='3d')
         # Plot the surface using triangulation
-        surface = ax.plot_trisurf(x, y, z, cmap=cmap, edgecolor='none', linewidth=0.1, antialiased = True)
+        surface = ax.plot_trisurf(x, y, z, cmap=cmap, 
+                                  edgecolor=kwargs.get('edgecolor', 'None')
+                                  , linewidth=0.05, antialiased=True,shade=True)
         
         
         if colorbar:
@@ -466,13 +393,6 @@ class Plotter:
                 pad=0.1,
                 shrink=0.6)
 
-        if highlight_xy is not None:
-            x0, y0 = highlight_xy
-            distances = np.sqrt((x - x0)**2 + (y - y0)**2)
-            idx = np.argmin(distances)
-            z0 = z[idx]
-            ax.scatter(x0, y0, z0, color='red', s=50, label=f'({x0}, {y0}, {z0:.2f})' ,edgecolor='none', linewidth=0)
-            ax.legend()
         
         # Set optional labels and title
         if xlabel: ax.set_xlabel(xlabel)
@@ -488,7 +408,6 @@ class Plotter:
 
         if grid: ax = self.add_grid(ax)
 
-        #ax.legend()
         return ax
     
     
@@ -496,22 +415,18 @@ class Plotter:
         dx = 0.01  # x offset for text
         dy = -0.01  # y offset for text
 
-       
-
-        # points = cartesian_location_multi_indices[simplex]
         ax.scatter(cartesian_location_multi_indices[:, 0], cartesian_location_multi_indices[:, 1], color='k')
         for i in range(cartesian_location_multi_indices.shape[0]):
             x, y = cartesian_location_multi_indices[i]
-            label = multi_index_label[i]
+            label = multi_index_label[i]            
             ax.text(x + dx, y + dy, label, fontsize=9)
-                
-        
+
         return ax
     
     def plot_3d_scatter(self,x, y, z, 
                     point_labels=None, 
-                    *, xlabel='X Axis', ylabel='Y Axis', zlabel='Z Axis', 
-                    title='3D Scatter Plot',
+                    *, xlabel=None, ylabel=None, zlabel=None, 
+                    title=None,
                     zlims = None,
                     ax=None, fignum=None):
         """
@@ -531,10 +446,10 @@ class Plotter:
     
         ax.scatter(x, y, z, c='r', marker='o')
     
-        ax.set_xlabel(xlabel)
-        ax.set_ylabel(ylabel)
-        ax.set_zlabel(zlabel)
-        ax.set_title(title)
+        if xlabel: ax.set_xlabel(xlabel)
+        if ylabel: ax.set_ylabel(ylabel)
+        if zlabel: ax.set_zlabel(zlabel)
+        if title:  ax.set_title(title)
     
         if point_labels is not None:
             
@@ -549,7 +464,7 @@ class Plotter:
     def plot_covariance_imshow(parameter_covariance:np.ndarray, 
                                transformation: Callable[[np.ndarray], np.ndarray ] = lambda x: x, 
                                color_bar_name: str = "" , *, fignum: int| None = None):
-        """_summary_
+        """Make the visualisation of the covariance matrix
 
         Args:
             parameter_covariance (np.ndarray): matrix with the parameter covariance
@@ -561,7 +476,7 @@ class Plotter:
         fig, ax = plt.subplots(1,1, num = fignum)
         
         data = transformation(parameter_covariance)
-        im = ax.imshow(data, cmap=plt.get_cmap("viridis", 25),vmin = data.min(), vmax = data.max())
+        im = ax.imshow(data, cmap=plt.get_cmap("viridis", 25))
         
         # set labels
         ax.set_xlabel(r'Model Coefficient $C_i$')
@@ -573,6 +488,7 @@ class Plotter:
         ax.yaxis.set_major_locator(mticker.MaxNLocator(integer = True))
         
         plt.tight_layout()
+        return ax
     
     
     def plot_result_tricontourf(
@@ -599,7 +515,7 @@ class Plotter:
         fig, ax = plt.subplots(1, 1, num=fignum)
 
         # get the Axes.set_ methods
-        ax_keys = {"xlabel", "ylabel", "title", "xlim", "ylim"}
+        ax_keys = {"xlabel", "ylabel", "title", "xlim", "ylim", "xticks", 'yticks'}
         ax_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in ax_keys}
 
         vertices = kwargs.pop("vertices", None)
@@ -644,8 +560,6 @@ class Plotter:
                 ax=ax,
             )
 
-        # Make it nice visually
-        ax.set_aspect("equal", adjustable="box")
         if grid: self.add_grid(ax)
         plt.tight_layout()
 

@@ -1,44 +1,17 @@
 from src import Loader , DataProccesser, Plotter
-from src.SimplexModule import SimplexPoly, SimplexPolyEstimator, Simplex, Vertex
-from src.Validation import rmse, relative_rmse
+from src.SimplexModule import Simplex, Vertex
+from src.Validation import evaluate_residual_error
 import matplotlib.pyplot as plt
 import numpy as np 
 import os 
+import pandas as pd
 
+        
+        
 
-if __name__ == "__main__":
-    #parameters
-    ignore_time= 6 #ignore some time at start cuz IEKF hasn't converged
-    training_percentage = 0.5
-    sampling_frequency = 100
-    training_sections = [4,6]
-    polynomial_degrees = range(1,10)
-    # Boolean parameters
-    SAVEFIGURES = True
-    
-    #initialize utility classes    
-    processor = DataProccesser('results2')
-    loader = Loader("data")    
-    Plot = Plotter()    
-
-    
-    #process data
-    KF_filtered_data = loader.load_KF_Data()
-    train_data, validation_data = processor.pre_process(KF_filtered_data, 
-                                                        start_index=ignore_time *sampling_frequency, 
-                                                        training_percentage=  training_percentage,
-                                                        training_segments= training_sections  )
-    
-    special_val_data = loader.load_validation_data()
-    
-    vertices = [
-        Vertex([1,0],0),
-        Vertex([-0.2,-0.45],1),
-        Vertex([-0.2,0.45],2)
-    ]
-    
-    
-    for polynomial_degree in polynomial_degrees:
+def simplex_polynomial_model(train_data: pd.DataFrame, validation_data: pd.DataFrame , special_val_data: pd.DataFrame,  
+                   polynomial_degree: int, processor: DataProccesser, 
+                   STORERESULTS: bool = True, SAVEFIGURES: bool = True ): 
         # this class does everything under the hood. It makes the estimator and 
         simplex = Simplex(vertices,0, polynomial_degree)
         
@@ -46,45 +19,87 @@ if __name__ == "__main__":
         simplex.make_estimator(train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy(), train_data.loc[:,"Cm"].to_numpy())
        
         # training errors
-        y_estimated_training = simplex.eval(train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
-        training_rmse = rmse(y_estimated_training,train_data.loc[:,"Cm"].to_numpy())
-        training_rmse_percentage = relative_rmse (y_estimated_training,train_data.loc[:,"Cm"].to_numpy())*100
-        print(f'Training rmse: {training_rmse:.5f} ',
-              f'relative rmse: {training_rmse_percentage:.2f}% ',
-              f'mean error: {np.mean(y_estimated_training - train_data.loc[:,"Cm"].to_numpy()):.4f}')
-        
+        y_estimated_training = simplex.eval(
+            train_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy()
+        )
+
+        (training_prediction_error,
+        training_relative_error,
+        training_mean_residual) = evaluate_residual_error(
+            y_estimated_training,
+            train_data.loc[:,"Cm"].to_numpy()
+        )
+
+        print(f'Training rmse: {training_prediction_error:.5f} ',
+            f'relative rmse: {100*training_relative_error:.2f}% ',
+            f'mean error: {training_mean_residual:.4f}')
+
 
         # own validation errors
-        y_estimated_validation = simplex.eval(validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
-        validation_rmse = rmse(y_estimated_validation,validation_data.loc[:,"Cm"].to_numpy())
-        validation_rmse_percentage = relative_rmse(y_estimated_validation , validation_data.loc[:,"Cm"].to_numpy())*100
-        print(f'Validation rmse: {validation_rmse:.5f} ', 
-              f'relative rmse: {validation_rmse_percentage:.2f}% ',
-              f'mean error: {np.mean(y_estimated_validation -validation_data.loc[:,"Cm"].to_numpy()):.4f}')
-        
+        y_estimated_validation = simplex.eval(
+            validation_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy()
+        )
 
-        
-        # Special validation set errors   
-        y_estimated_validation_special = simplex.eval(special_val_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
+        (validation_prediction_error,
+        validation_relative_error,
+        validation_mean_residual) = evaluate_residual_error(
+            y_estimated_validation,
+            validation_data.loc[:,"Cm"].to_numpy()
+        )
+
+        print(f'Validation rmse: {validation_prediction_error:.5f} ', 
+            f'relative rmse: {100*validation_relative_error:.2f}% ',
+            f'mean error: {validation_mean_residual:.4f}')
+
+
+        # Special validation set errors
+        y_estimated_validation_special = simplex.eval(
+            special_val_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy()
+        )
 
         # only compute the indices that are within the simplex
-        points_in_simplex_special_validation = simplex.point_is_in(special_val_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy())
-        
-        special_validation_rmse = rmse(y_estimated_validation_special[points_in_simplex_special_validation],special_val_data.loc[:,"Cm"].to_numpy()[points_in_simplex_special_validation])
-        validation_rmse_percentage = relative_rmse (y_estimated_validation_special[points_in_simplex_special_validation], special_val_data.loc[:,"Cm"].to_numpy()[points_in_simplex_special_validation])*100
-        special_mean_error = np.mean((y_estimated_validation_special[points_in_simplex_special_validation] - special_val_data.loc[:,"Cm"].to_numpy()[points_in_simplex_special_validation]))
-        print(f'Special Validation rmse: {special_validation_rmse:.5f}, ',
-              f'relative rmse: {validation_rmse_percentage:.2f}% ',
-              f'mean error: {special_mean_error:.4f}')
+        points_in_simplex_special_validation = simplex.point_is_in(
+            special_val_data.loc[:,["alpha (rad)", "beta (rad)"]].to_numpy()
+        )
+
+        (special_prediction_error,
+        special_relative_error,
+        special_mean_residual) = evaluate_residual_error(
+            y_estimated_validation_special[points_in_simplex_special_validation],
+            special_val_data.loc[:,"Cm"].to_numpy()[points_in_simplex_special_validation]
+        )
+
+        print(f'Special Validation rmse: {special_prediction_error:.5f}, ',
+            f'relative rmse: {100*special_relative_error:.2f}% ',
+            f'mean error: {special_mean_residual:.4f}')
+         
+        if STORERESULTS:
+            processor.store_parameters(simplex.B_coefficients, simplex.cov_B_coefficients, polynomial_degree)
+
+            processor.store_RMSE(RMSE_error=training_prediction_error,
+                mean_error=training_mean_residual,
+                mean_data=np.mean(train_data.loc[:,"Cm"].to_numpy()),
+                model_order=polynomial_degree,
+                settype="training_data")
+
+            processor.store_RMSE(RMSE_error=validation_prediction_error,
+                mean_error=validation_mean_residual,
+                mean_data=np.mean(validation_data.loc[:,"Cm"].to_numpy()),
+                model_order=polynomial_degree,
+                settype="own_validation")
+
+            processor.store_RMSE(RMSE_error=special_prediction_error,
+                mean_error=special_mean_residual,
+                mean_data=np.mean(special_val_data.loc[:,"Cm"].to_numpy()),
+                model_order=polynomial_degree,
+                settype="special_validation")
 
 
         
         variances = np.diagonal(simplex.cov_B_coefficients)
-        
-
-        
-        #make plots   
+        #make plots for the results  
         plt.close("all")
+        
         Plot.plot_result_tricontourf(validation_data.loc[:,"alpha (rad)"],validation_data.loc[:,"beta (rad)"],validation_data.loc[:,"Cm"], fignum=0,
                                         title= "True data  (validation set)",
                                         xlabel= r'$\alpha$ [rad]',
@@ -169,11 +184,14 @@ if __name__ == "__main__":
                                         zlabel=r"$c_{\kappa}$",)
         
         
-        Plot.autocorrelation_func(y_estimated_validation - validation_data.loc[:,"Cm"].to_numpy(), validation_data.loc[:,'section'])
+        Plot.autocorrelation_func(y_estimated_validation - validation_data.loc[:,"Cm"].to_numpy())
         Plot.plot_covariance_imshow(simplex.cov_B_coefficients, 
                                     transformation=lambda C: C / np.outer(np.sqrt(np.diag(C)), np.sqrt(np.diag(C))),
                                     color_bar_name=r'$K_{ij}$')
         Plot.plot_covariance_imshow(simplex.cov_B_coefficients,color_bar_name=r'$\sigma_{ij}^2$')
+        
+       
+        
         if SAVEFIGURES:
             storage_path = processor.get_storage_location(polynomial_degree)
 
@@ -214,29 +232,56 @@ if __name__ == "__main__":
             plt.figure(11)
             plt.savefig(os.path.join(storage_path, "B_coefficients_covariance.pdf"))
         
-        #store results
-        processor.store_parameters(simplex.B_coefficients,simplex.cov_B_coefficients,polynomial_degree )
-        processor.store_RMSE(RMSE_error= training_rmse,
-            mean_error= np.mean(y_estimated_training - train_data.loc[:,"Cm"].to_numpy()),
-            mean_data=np.mean(train_data.loc[:,"Cm"].to_numpy()),
-            model_order=polynomial_degree, 
-            settype= "training_data")
+        return simplex
         
-        processor.store_RMSE(RMSE_error= validation_rmse,
-            mean_error= np.mean(y_estimated_validation - validation_data.loc[:,"Cm"].to_numpy()),
-            mean_data=np.mean(validation_data.loc[:,"Cm"].to_numpy()),
-            model_order=polynomial_degree, 
-            settype = "own_validation")
-        
-        processor.store_RMSE(RMSE_error= special_validation_rmse,
-            mean_error= np.mean((y_estimated_validation_special -special_val_data.loc[:,"Cm"].to_numpy())[points_in_simplex_special_validation] ),
-            mean_data=np.mean(special_val_data.loc[:,"Cm"].to_numpy()),
-            model_order=polynomial_degree,
-            settype = "special_validation")
+if __name__ == "__main__":
+    
+    # Boolean parameters
+    SAVEFIGURES = True
+    STORERESULTS = True
+    
+    # selected model
+    select_model = 5
+    
+    #parameters
+    ignore_time= 6 #ignore some time at start cuz IEKF hasn't converged
+    training_percentage = 0.5
+    sampling_frequency = 100
+    training_sections = [4,6]
+    polynomial_degrees = range(1,13)
 
+    
+    
+    #initialize utility classes    
+    processor = DataProccesser('results2')
+    loader = Loader("data")    
+    Plot = Plotter()    
 
+    
+    #process data
+    KF_filtered_data = loader.load_KF_Data()
+    train_data, validation_data = processor.pre_process(KF_filtered_data, 
+                                                        start_index=ignore_time *sampling_frequency, 
+                                                        training_percentage=  training_percentage,
+                                                        training_segments= training_sections  )
+    
+    special_val_data = loader.load_validation_data()
+    
+    vertices = [
+        Vertex([1,0],0),
+        Vertex([-0.2,-0.45],1),
+        Vertex([-0.2,0.45],2)
+    ]
+    
+    # simplex polynomial model estimator and plotting
+    for polynomial_degree in polynomial_degrees:
+        simplex_polynomial_model(train_data, validation_data,
+                       special_val_data, polynomial_degree, processor)
 
-       
+    # redo the final selected model for easy visualisation
+    simplex = simplex_polynomial_model(train_data, validation_data,
+                       special_val_data, select_model, processor)
+    
     
     # Plot training set on the simplex
     ax1 = Plot.plot_simplices(vertices,[simplex], annotate= False,vertices_color='r')
@@ -254,8 +299,6 @@ if __name__ == "__main__":
     ax2.set_title(f"Validation set overlayed on the simplex ")
 
     plt.tight_layout()
-
-
 
 
     # make model order vs rmse plot
